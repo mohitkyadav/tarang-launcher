@@ -100,8 +100,10 @@ private val SideMargin = 80.dp
 // The space between two tile groups (the apps, then the live tiles), as on the Windows 8 start screen.
 private val GroupGap = 48.dp
 
+// The focus frame sits inside the tile edge, so it never reaches into the 5dp gap or the next tile.
+// A thin dark line inside the white keeps it visible on a white or bright banner.
 private val FocusOutline = 3.dp
-private val FocusGap = 3.dp
+private val FocusShadow = 1.dp
 
 // If a started app has not covered the launcher after this long, bring the tiles back.
 private const val LAUNCH_COVER_TIMEOUT_MS = 8_000L
@@ -637,7 +639,7 @@ private fun edgeBringIntoView(edgePx: Float): BringIntoViewSpec = object : Bring
 
 /**
  * One flat, square-cornered tile that takes part in the turnstile under [key]. Focus draws a white
- * outline outside the tile, as the reference demo does.
+ * frame on the inside edge of the tile.
  */
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
@@ -663,12 +665,20 @@ private fun MetroTileFrame(
                 drawContent()
                 if (focused) {
                     val stroke = FocusOutline.toPx()
-                    val inset = FocusGap.toPx() + stroke / 2f
+                    val inset = stroke / 2f
                     drawRect(
                         color = Color.White,
-                        topLeft = Offset(-inset, -inset),
-                        size = Size(size.width + inset * 2f, size.height + inset * 2f),
+                        topLeft = Offset(inset, inset),
+                        size = Size(size.width - inset * 2f, size.height - inset * 2f),
                         style = Stroke(width = stroke),
+                    )
+                    val shadow = FocusShadow.toPx()
+                    val shadowInset = stroke + shadow / 2f
+                    drawRect(
+                        color = Color.Black.copy(alpha = 0.35f),
+                        topLeft = Offset(shadowInset, shadowInset),
+                        size = Size(size.width - shadowInset * 2f, size.height - shadowInset * 2f),
+                        style = Stroke(width = shadow),
                     )
                 }
             }
