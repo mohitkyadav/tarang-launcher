@@ -59,8 +59,8 @@ private const val FLIP_OUT_MS = 220
 private const val FLIP_IN_MS = 280
 
 private val White = Color.White
-// The text sizes below are for the first tile grid (64dp units). The grid is now 54dp, so all
-// text scales down by the same amount.
+// The text sizes below are for the first tile grid (64dp units). This factor sets the text size the
+// user chose. It does not follow the grid size.
 private const val TEXT_SCALE = 0.84f
 private fun style(size: Int, weight: FontWeight = FontWeight.Normal) =
     TextStyle(color = White, fontSize = (size * TEXT_SCALE).sp, fontWeight = weight, lineHeight = (size * TEXT_SCALE * 1.15f).sp)
@@ -167,13 +167,17 @@ internal fun ClockTile(size: TileSize, flip: Boolean, paused: () -> Boolean) {
                     BasicText(if (front) wd else mo, style = style(15))
                 }
                 TileSize.WIDE -> if (front) {
-                    Column(modifier = Modifier.align(Alignment.CenterStart).padding(start = 18.dp, bottom = 12.dp)) {
+                    Row(
+                        modifier = Modifier.align(Alignment.CenterStart).padding(start = 16.dp, bottom = 18.dp),
+                        verticalAlignment = Alignment.Bottom,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
                         BasicText(t, style = style(58, FontWeight.Light))
-                        BasicText(wd, style = style(17))
+                        BasicText(wd, style = style(17), modifier = Modifier.padding(bottom = 8.dp))
                     }
                 } else {
                     Row(
-                        modifier = Modifier.align(Alignment.CenterStart).padding(start = 18.dp, bottom = 12.dp),
+                        modifier = Modifier.align(Alignment.CenterStart).padding(start = 16.dp, bottom = 18.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
@@ -210,7 +214,7 @@ internal fun WeatherTile(weather: WeatherData, city: String?, size: TileSize, fl
                     modifier = Modifier.align(Alignment.Center),
                 )
                 TileSize.MEDIUM -> if (front) {
-                    BasicText(weather.glyph, style = style(22), modifier = Modifier.align(Alignment.TopEnd).padding(10.dp))
+                    BasicText(weather.glyph, style = style(22), modifier = Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 6.dp))
                     Column(modifier = Modifier.align(Alignment.CenterStart).padding(start = 14.dp, bottom = 16.dp)) {
                         BasicText(weather.tempText, style = style(44, FontWeight.Light))
                         weather.condition?.let { BasicText(it, style = style(14), maxLines = 1, overflow = TextOverflow.Ellipsis) }
@@ -285,11 +289,11 @@ internal fun MusicTile(playing: NowPlaying, size: TileSize, flip: Boolean, pause
                 val wideRow = size == TileSize.WIDE
                 if (wideRow) {
                     Row(
-                        modifier = Modifier.fillMaxSize().padding(14.dp),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        modifier = Modifier.fillMaxSize().padding(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         if (art != null) {
-                            Image(bitmap = art, contentDescription = null, modifier = Modifier.size(72.dp), contentScale = ContentScale.Crop)
+                            Image(bitmap = art, contentDescription = null, modifier = Modifier.size(58.dp), contentScale = ContentScale.Crop)
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             BasicText(playing.title, style = style(22, FontWeight.Light), maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -320,10 +324,10 @@ internal fun MusicTile(playing: NowPlaying, size: TileSize, flip: Boolean, pause
 @Composable
 internal fun FrameArtTile(size: TileSize) {
     val icon = when (size) {
-        TileSize.SMALL -> 26.dp
-        TileSize.MEDIUM -> 44.dp
-        TileSize.WIDE -> 50.dp
-        TileSize.LARGE -> 80.dp
+        TileSize.SMALL -> 22.dp
+        TileSize.MEDIUM -> 37.dp
+        TileSize.WIDE -> 42.dp
+        TileSize.LARGE -> 68.dp
     }
     Box(modifier = Modifier.fillMaxSize().background(MetroAccent)) {
         Image(
@@ -341,10 +345,10 @@ internal fun FrameArtTile(size: TileSize) {
 internal fun SettingsTile(size: TileSize, updateAvailable: Boolean) {
     val small = size == TileSize.SMALL
     val gear = when (size) {
-        TileSize.SMALL -> 26.dp
-        TileSize.MEDIUM -> 44.dp
-        TileSize.WIDE -> 50.dp
-        TileSize.LARGE -> 80.dp
+        TileSize.SMALL -> 22.dp
+        TileSize.MEDIUM -> 37.dp
+        TileSize.WIDE -> 42.dp
+        TileSize.LARGE -> 68.dp
     }
     Box(modifier = Modifier.fillMaxSize().background(MetroAccent)) {
         Image(

@@ -81,12 +81,12 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
-// Windows 8.1 start screen geometry, sized for a 960×540dp TV. The grid unit is a small tile (54dp).
+// Windows 8.1 start screen geometry, sized for a 960×540dp TV. The grid unit is a small tile (46dp).
 // A column is 4 units wide and 6 units high: three rows of medium tiles. See [TileSize].
 private const val COLUMN_UNITS_W = 4
 private const val COLUMN_UNITS_H = 6
-private val SmallTile = 54.dp
-private val Gap = 6.dp
+private val SmallTile = 46.dp
+private val Gap = 5.dp
 
 /** The size in dp of [units] grid units, with the gaps between them. */
 private fun span(units: Int): Dp = SmallTile * units + Gap * (units - 1)
@@ -98,7 +98,7 @@ private val ColumnHeight = span(COLUMN_UNITS_H)
 private val SideMargin = 80.dp
 
 // The space between two tile groups (the apps, then the live tiles), as on the Windows 8 start screen.
-private val GroupGap = 56.dp
+private val GroupGap = 48.dp
 
 private val FocusOutline = 3.dp
 private val FocusGap = 3.dp
