@@ -70,6 +70,8 @@ val FRAME_AUTOSTART_TIMEOUTS = listOf(0, 60, 120, 300, 600, 1800)
 data class LauncherSettings(
     /** The look of the home screen. */
     val homeStyle: HomeStyle = HomeStyle.GLASS,
+    /** Metro live tiles (clock, weather, music, photos) flip now and then to show more. */
+    val metroTileFlip: Boolean = true,
     val wallpaperId: Int = 0,
     /** Frosted-glass blur behind the top bar and dock. Off = a flat tint (no backdrop capture/blur).
      *  Defaults off: it's the single biggest GPU cost on weak TVs, so opt in rather than out. */
@@ -143,6 +145,7 @@ class SettingsStore(context: Context) {
     val settings: Flow<LauncherSettings> = dataStore.data.map { p ->
         LauncherSettings(
             homeStyle = runCatching { HomeStyle.valueOf(p[HOME_STYLE] ?: "GLASS") }.getOrDefault(HomeStyle.GLASS),
+            metroTileFlip = p[METRO_TILE_FLIP] ?: true,
             wallpaperId = p[WALLPAPER_ID] ?: 0,
             glassBlur = p[GLASS_BLUR] ?: false,
             columns = (p[COLUMNS] ?: DEFAULT_COLUMNS).coerceIn(MIN_COLUMNS, MAX_COLUMNS),
@@ -264,6 +267,7 @@ class SettingsStore(context: Context) {
     suspend fun setNowPlaying(value: Boolean) = dataStore.edit { it[NOW_PLAYING] = value }
     suspend fun setNavSounds(value: Boolean) = dataStore.edit { it[NAV_SOUNDS] = value }
     suspend fun setHomeStyle(style: HomeStyle) = dataStore.edit { it[HOME_STYLE] = style.name }
+    suspend fun setMetroTileFlip(value: Boolean) = dataStore.edit { it[METRO_TILE_FLIP] = value }
 
     private companion object {
         val WALLPAPER_ID = intPreferencesKey("wallpaper_id")
@@ -298,5 +302,6 @@ class SettingsStore(context: Context) {
         val NOW_PLAYING = booleanPreferencesKey("now_playing")
         val NAV_SOUNDS = booleanPreferencesKey("nav_sounds")
         val HOME_STYLE = stringPreferencesKey("home_style")
+        val METRO_TILE_FLIP = booleanPreferencesKey("metro_tile_flip")
     }
 }

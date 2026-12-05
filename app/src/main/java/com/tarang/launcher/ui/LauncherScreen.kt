@@ -132,6 +132,7 @@ fun LauncherScreen(
     val settings = settingsOrNull ?: return
     var showSettings by remember { mutableStateOf(false) }
     var openSettingsAtUpdates by remember { mutableStateOf(false) }
+    var openSettingsAtWeather by remember { mutableStateOf(false) }
     val tuneFocus = remember { FocusRequester() }
     val bannerFocus = remember { FocusRequester() }
 
@@ -195,6 +196,14 @@ fun LauncherScreen(
         val metroShowImage = settings.useImageWallpaper && metroImage != null &&
             remember(metroImage) { File(metroImage).exists() }
         val metroDark = rememberIsDark(settings.theme)
+        // The live tiles. Each fetch runs only when its own setting is on (as on the glass home).
+        val metroWeather = rememberWeather(
+            enabled = settings.weatherOnHome || settings.frameWeather,
+            fahrenheit = settings.weatherUnit == WeatherUnit.FAHRENHEIT,
+            lat = settings.weatherLat,
+            lon = settings.weatherLon,
+        )
+        val metroPlaying = rememberNowPlaying(settings.nowPlaying)
         MetroHome(
             background = {
                 if (metroShowImage && metroImage != null) {
@@ -217,7 +226,16 @@ fun LauncherScreen(
             onHideApp = { viewModel.setAppHidden(it, true) },
             onAppInfo = { viewModel.openAppInfo(it) },
             onUninstall = { viewModel.uninstallApp(it) },
-            onOpenSettings = { openSettingsAtUpdates = false; showSettings = true },
+            settings = settings,
+            isDark = metroDark,
+            weather = metroWeather,
+            nowPlaying = metroPlaying,
+            updateAvailable = updateState is com.tarang.launcher.viewmodel.UpdateUiState.Available,
+            onOpenSettings = { target ->
+                openSettingsAtUpdates = target == MetroSettingsTarget.UPDATES
+                openSettingsAtWeather = target == MetroSettingsTarget.WEATHER
+                showSettings = true
+            },
             enterDirection = if (metroShown) TurnDirection.BACK else TurnDirection.FORWARD,
             enterAnimationsDone = enterAnimationsDone,
             modifier = modifier,
@@ -625,6 +643,7 @@ fun LauncherScreen(
                     theme = settings.theme,
                     onTheme = viewModel::setTheme,
                     onHomeStyle = viewModel::setHomeStyle,
+                    onMetroTileFlip = viewModel::setMetroTileFlip,
                     hiddenApps = uiState.allApps.filter { it.packageName in settings.hiddenApps },
                     onUnhideApp = { viewModel.setAppHidden(it, false) },
                     onFrameSource = viewModel::setFrameSource,
@@ -660,8 +679,10 @@ fun LauncherScreen(
                         sounds.back()
                         showSettings = false
                         openSettingsAtUpdates = false
+                        openSettingsAtWeather = false
                     },
                     startAtUpdates = openSettingsAtUpdates,
+                    startAtWeather = openSettingsAtWeather,
 
                 )
             } else {

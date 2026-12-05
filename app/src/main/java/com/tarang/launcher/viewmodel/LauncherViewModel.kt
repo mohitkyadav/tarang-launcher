@@ -184,6 +184,7 @@ class LauncherViewModel(
         viewModelScope.launch { settingsStore.setTheme(mode) }.let {}
     fun setHomeStyle(style: com.tarang.launcher.data.HomeStyle) =
         viewModelScope.launch { settingsStore.setHomeStyle(style) }.let {}
+    fun setMetroTileFlip(value: Boolean) = viewModelScope.launch { settingsStore.setMetroTileFlip(value) }.let {}
     fun setAppHidden(packageName: String, hidden: Boolean) =
         viewModelScope.launch { settingsStore.setAppHidden(packageName, hidden) }.let {}
     fun setFrameSource(source: com.tarang.launcher.data.FrameSource) =

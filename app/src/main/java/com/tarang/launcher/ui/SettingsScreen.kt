@@ -135,6 +135,7 @@ fun SettingsScreen(
     theme: ThemeMode,
     onTheme: (ThemeMode) -> Unit,
     onHomeStyle: (HomeStyle) -> Unit,
+    onMetroTileFlip: (Boolean) -> Unit,
     hiddenApps: List<AppInfo>,
     onUnhideApp: (String) -> Unit,
     onFrameSource: (FrameSource) -> Unit,
@@ -168,16 +169,25 @@ fun SettingsScreen(
     onRequestInstallPermission: () -> Unit,
     onClose: () -> Unit,
     startAtUpdates: Boolean = false,
+    // The Metro weather tile opens the page here.
+    startAtWeather: Boolean = false,
 ) {
     val colors = LocalLauncherColors.current
     var section by remember {
-        mutableStateOf(if (startAtUpdates) SettingsSection.UPDATES else SettingsSection.APPEARANCE)
+        mutableStateOf(
+            when {
+                startAtUpdates -> SettingsSection.UPDATES
+                startAtWeather -> SettingsSection.WEATHER
+                else -> SettingsSection.APPEARANCE
+            },
+        )
     }
     // Hold Updates through Checking/Downloading and a short settle after, so a focus blip
     // onto Appearance cannot dispose the result pane before the next action chip focuses.
     var holdUpdatesSection by remember { mutableStateOf(false) }
     val firstSection = remember { FocusRequester() }
     val updatesSection = remember { FocusRequester() }
+    val weatherSection = remember { FocusRequester() }
 
     BackHandler { onClose() }
 
@@ -208,6 +218,7 @@ fun SettingsScreen(
                         },
                         modifier = when {
                             s == SettingsSection.UPDATES -> Modifier.focusRequester(updatesSection)
+                            s == SettingsSection.WEATHER -> Modifier.focusRequester(weatherSection)
                             i == 0 -> Modifier.focusRequester(firstSection)
                             else -> Modifier
                         },
@@ -254,6 +265,7 @@ fun SettingsScreen(
                         theme = theme,
                         onTheme = onTheme,
                         onHomeStyle = onHomeStyle,
+                        onMetroTileFlip = onMetroTileFlip,
                         onUseFrameArtWallpaper = onUseFrameArtWallpaper,
                         nowPlaying = settings.nowPlaying,
                         onNowPlaying = onNowPlaying,
@@ -330,7 +342,11 @@ fun SettingsScreen(
 
     // Open on Updates when the home banner sent the user here; otherwise Appearance.
     LaunchedEffect(Unit) {
-        val target = if (startAtUpdates) updatesSection else firstSection
+        val target = when {
+            startAtUpdates -> updatesSection
+            startAtWeather -> weatherSection
+            else -> firstSection
+        }
         runCatching { target.requestFocus() }
     }
 
@@ -406,6 +422,7 @@ private fun AppearancePane(
     theme: ThemeMode,
     onTheme: (ThemeMode) -> Unit,
     onHomeStyle: (HomeStyle) -> Unit,
+    onMetroTileFlip: (Boolean) -> Unit,
     onUseFrameArtWallpaper: (Boolean) -> Unit,
     nowPlaying: Boolean,
     onNowPlaying: (Boolean) -> Unit,
@@ -428,10 +445,16 @@ private fun AppearancePane(
         }
         if (settings.homeStyle == HomeStyle.METRO) {
             Text(
-                "Metro shows only app tiles over your wallpaper. Hold OK on a tile to open these settings again.",
+                "Metro shows your app tiles over your wallpaper. The live tiles in the last group open " +
+                    "these settings, Frame Art, weather and the playing app.",
                 color = LocalLauncherColors.current.textDim,
                 fontSize = 13.sp,
             )
+            SectionLabel("Live tile flips")
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                ToggleChip("On", settings.metroTileFlip) { onMetroTileFlip(true) }
+                ToggleChip("Off", !settings.metroTileFlip) { onMetroTileFlip(false) }
+            }
         }
 
         // Order: the fundamentals people reach for first (theme, grid density, wallpaper), then the

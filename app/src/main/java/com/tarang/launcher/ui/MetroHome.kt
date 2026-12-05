@@ -14,13 +14,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -43,9 +44,14 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -58,11 +64,13 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Surface
 import com.tarang.launcher.data.AppInfo
 import com.tarang.launcher.data.IconLoader
+import com.tarang.launcher.data.LauncherSettings
 import com.tarang.launcher.data.TileArt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -80,8 +88,9 @@ private val WideWidth = TileUnit * 2 + Gap
 private val ColumnHeight = TileUnit * ROWS + Gap * (ROWS - 1)
 private val SideMargin = 80.dp
 
-/** The tile colour from the reference demo (cobalt). */
-private val Accent = Color(0xFF0050EF)
+// The space between two tile groups (the apps, then the live tiles), as on the Windows 8 start screen.
+private val GroupGap = 56.dp
+
 private val FocusOutline = 3.dp
 private val FocusGap = 3.dp
 
@@ -96,17 +105,36 @@ private const val RETURN_WAIT_MAX_MS = 1_000L
 
 private val LabelStyle = TextStyle(color = Color.White, fontSize = 15.sp)
 
-/** One row of a tile column: a wide tile, or one or two medium tiles side by side. */
-private sealed interface MetroRow {
-    data class Wide(val app: AppInfo) : MetroRow
-    data class Pair(val left: AppInfo, val right: AppInfo?) : MetroRow
+/** Where a Metro tile opens the settings page. */
+enum class MetroSettingsTarget { MAIN, WEATHER, UPDATES }
+
+/** One tile in the layout: an app, or a live tile. [key] is unique; it also names the turnstile slot. */
+private sealed interface Cell {
+    val key: String
+    val wide: Boolean
+
+    data class App(val app: AppInfo, override val wide: Boolean) : Cell {
+        override val key: String get() = app.packageName
+    }
+
+    data class Live(val kind: LiveKind, override val wide: Boolean) : Cell {
+        override val key: String get() = "live:${kind.name}"
+    }
 }
 
-/**
- * Packs the tiles into columns of [ROWS] rows, top to bottom, then left to right (the Windows 8
- * flow). Favourites are wide tiles; other apps are medium tiles, two to a row.
- */
-private fun packColumns(apps: List<AppInfo>, favorites: Set<String>): List<List<MetroRow>> {
+/** One row of a tile column: a wide tile, or one or two medium tiles side by side. */
+private sealed interface MetroRow {
+    data class Wide(val cell: Cell) : MetroRow
+    data class Pair(val left: Cell, val right: Cell?) : MetroRow
+}
+
+private fun MetroRow.firstKey(): String = when (this) {
+    is MetroRow.Wide -> cell.key
+    is MetroRow.Pair -> left.key
+}
+
+/** Packs the cells into columns of [ROWS] rows, top to bottom, then left to right (the Windows 8 flow). */
+private fun packColumns(cells: List<Cell>): List<List<MetroRow>> {
     val columns = ArrayList<List<MetroRow>>()
     var current = ArrayList<MetroRow>(ROWS)
     var openPair = -1 // index in [current] of a Pair with an empty right half
@@ -115,16 +143,16 @@ private fun packColumns(apps: List<AppInfo>, favorites: Set<String>): List<List<
         current = ArrayList(ROWS)
         openPair = -1
     }
-    for (app in apps) {
-        if (app.packageName in favorites) {
+    for (cell in cells) {
+        if (cell.wide) {
             if (current.size == ROWS) flush()
-            current.add(MetroRow.Wide(app))
+            current.add(MetroRow.Wide(cell))
         } else if (openPair >= 0) {
-            current[openPair] = MetroRow.Pair((current[openPair] as MetroRow.Pair).left, app)
+            current[openPair] = MetroRow.Pair((current[openPair] as MetroRow.Pair).left, cell)
             openPair = -1
         } else {
             if (current.size == ROWS) flush()
-            current.add(MetroRow.Pair(app, null))
+            current.add(MetroRow.Pair(cell, null))
             openPair = current.lastIndex
         }
     }
@@ -133,11 +161,13 @@ private fun packColumns(apps: List<AppInfo>, favorites: Set<String>): List<List<
 }
 
 /**
- * The Metro home: only the app tiles, over the wallpaper that is set in Settings. Selecting a tile swings the tiles out with the
- * turnstile and then starts the app. When the launcher shows again, the tiles swing back in.
+ * The Metro home: the app tiles, then a last group of live tiles (clock, weather, music, Frame Art,
+ * settings), over the wallpaper that is set in Settings. Selecting a tile swings the tiles out with
+ * the turnstile, then opens what the tile stands for. When the launcher shows again, the tiles swing
+ * back in.
  *
- * The wallpaper is one still image ([background]). It composes no top bar, weather, sounds, or Frame
- * Art. A frame of animation redraws the visible tiles and recomposes nothing.
+ * The wallpaper is one still image ([background]). A frame of the turnstile redraws the visible tiles
+ * and recomposes nothing. The live tiles change only once a minute, or when they flip.
  *
  * [enterDirection] is the turnstile direction for the first appearance: forward at start-up, back
  * when the user returns from the settings page.
@@ -153,7 +183,12 @@ fun MetroHome(
     onHideApp: (String) -> Unit,
     onAppInfo: (String) -> Unit,
     onUninstall: (String) -> Unit,
-    onOpenSettings: () -> Unit,
+    settings: LauncherSettings,
+    isDark: Boolean,
+    weather: WeatherData?,
+    nowPlaying: NowPlaying?,
+    updateAvailable: Boolean,
+    onOpenSettings: (MetroSettingsTarget) -> Unit,
     enterDirection: TurnDirection,
     enterAnimationsDone: StateFlow<Int>?,
     modifier: Modifier = Modifier,
@@ -173,6 +208,11 @@ fun MetroHome(
                 onHideApp = onHideApp,
                 onAppInfo = onAppInfo,
                 onUninstall = onUninstall,
+                settings = settings,
+                isDark = isDark,
+                weather = weather,
+                nowPlaying = nowPlaying,
+                updateAvailable = updateAvailable,
                 onOpenSettings = onOpenSettings,
                 enterDirection = enterDirection,
                 enterAnimationsDone = enterAnimationsDone,
@@ -192,7 +232,12 @@ private fun MetroStart(
     onHideApp: (String) -> Unit,
     onAppInfo: (String) -> Unit,
     onUninstall: (String) -> Unit,
-    onOpenSettings: () -> Unit,
+    settings: LauncherSettings,
+    isDark: Boolean,
+    weather: WeatherData?,
+    nowPlaying: NowPlaying?,
+    updateAvailable: Boolean,
+    onOpenSettings: (MetroSettingsTarget) -> Unit,
     enterDirection: TurnDirection,
     enterAnimationsDone: StateFlow<Int>?,
 ) {
@@ -221,6 +266,13 @@ private fun MetroStart(
     // finished showing the launcher again.
     var animationsAtStop by remember { mutableIntStateOf(0) }
 
+    // Frame Art: the tiles swing out, the art fills the screen, and any key brings the tiles back.
+    var frameOn by remember { mutableStateOf(false) }
+    // Swallow the rest of the key press that closed Frame Art (no stray click on the tile under it).
+    var wakingUp by remember { mutableStateOf(false) }
+    val frameNav = remember { FrameNavState() }
+    var interaction by remember { mutableIntStateOf(0) }
+
     // Entry: wait one frame so every visible tile has its place, then swing in.
     LaunchedEffect(Unit) {
         if (animate) play { withFrameMillis { }; turnstile.playIn(enterDirection) }
@@ -231,12 +283,18 @@ private fun MetroStart(
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_STOP -> if (animate) {
-                    motion?.cancel()
-                    awaitingCover = false
-                    turnstile.holdHidden(TurnDirection.BACK)
-                    animationsAtStop = enterAnimationsDone?.value ?: 0
-                    returnPending = true
+                Lifecycle.Event.ON_STOP -> {
+                    frameOn = false
+                    wakingUp = false
+                    if (animate) {
+                        motion?.cancel()
+                        awaitingCover = false
+                        turnstile.holdHidden(TurnDirection.BACK)
+                        animationsAtStop = enterAnimationsDone?.value ?: 0
+                        returnPending = true
+                    } else {
+                        turnstile.reset()
+                    }
                 }
                 Lifecycle.Event.ON_START -> if (returnPending) {
                     returnPending = false
@@ -259,20 +317,28 @@ private fun MetroStart(
         onDispose { lifecycle.removeObserver(observer) }
     }
 
-    fun open(app: AppInfo) {
-        if (turnstile.busy || awaitingCover) return
-        // No system open animation: the tiles have already left, so the app just appears.
-        val options = ActivityOptions.makeCustomAnimation(context, 0, 0).toBundle()
+    /** Swings the tiles out ([tappedKey] last), then runs [then]. Ignored while the tiles move. */
+    fun leave(tappedKey: String?, then: suspend () -> Unit) {
+        if (turnstile.busy || awaitingCover || frameOn) return
         if (!animate) {
-            launchApp(app.packageName, options)
+            scope.launch { then() }
             return
         }
         play {
-            turnstile.playOut(TurnDirection.FORWARD, app.packageName)
-            if (!launchApp(app.packageName, options)) {
-                turnstile.playIn(TurnDirection.BACK)
-                return@play
+            turnstile.playOut(TurnDirection.FORWARD, tappedKey)
+            then()
+        }
+    }
+
+    fun open(packageName: String, tappedKey: String) {
+        // No system open animation: the tiles have already left, so the app just appears.
+        val options = ActivityOptions.makeCustomAnimation(context, 0, 0).toBundle()
+        leave(tappedKey) {
+            if (!launchApp(packageName, options)) {
+                if (animate) turnstile.playIn(TurnDirection.BACK)
+                return@leave
             }
+            if (!animate) return@leave
             awaitingCover = true
             delay(LAUNCH_COVER_TIMEOUT_MS)
             // Still here and nothing covered the launcher: bring the tiles back.
@@ -283,11 +349,117 @@ private fun MetroStart(
         }
     }
 
-    val columns = remember(apps, favorites) { packColumns(apps, favorites) }
+    fun enterFrame(tappedKey: String?) = leave(tappedKey) { frameOn = true }
+
+    fun exitFrame() {
+        frameOn = false
+        wakingUp = true
+        interaction++
+        if (animate) {
+            play {
+                delay((PAGE_GAP_MS * timeScale).toLong())
+                turnstile.playIn(TurnDirection.BACK)
+            }
+        } else {
+            turnstile.reset()
+        }
+    }
+
+    fun settingsFrom(target: MetroSettingsTarget, tappedKey: String) = leave(tappedKey) { onOpenSettings(target) }
+
+    // Frame Art starts by itself after the idle time set in Settings, only while the home is resumed.
+    val autoStartMs = settings.frameAutoStartSec * 1000L
+    LaunchedEffect(interaction, autoStartMs, frameOn, lifecycle) {
+        if (autoStartMs <= 0L || frameOn) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            delay(autoStartMs)
+            enterFrame(null)
+        }
+    }
+
+    // The apps, then the live tiles. A live tile is there only when it has something to show.
+    val hasWeather = settings.weatherOnHome && weather != null
+    val hasMusic = nowPlaying != null
+    val appColumns = remember(apps, favorites) {
+        packColumns(apps.map { Cell.App(it, wide = it.packageName in favorites) })
+    }
+    val liveColumns = remember(hasWeather, hasMusic) {
+        packColumns(
+            buildList {
+                add(Cell.Live(LiveKind.CLOCK, wide = true))
+                if (hasWeather) add(Cell.Live(LiveKind.WEATHER, wide = true))
+                if (hasMusic) add(Cell.Live(LiveKind.MUSIC, wide = true))
+                add(Cell.Live(LiveKind.PHOTOS, wide = false))
+                add(Cell.Live(LiveKind.SETTINGS, wide = false))
+            },
+        )
+    }
+    val firstKey = apps.first().packageName
     val firstTile = remember { FocusRequester() }
     var menuApp by remember { mutableStateOf<AppInfo?>(null) }
     val density = LocalDensity.current
     val bringIntoView = remember(density) { edgeBringIntoView(with(density) { SideMargin.toPx() }) }
+    val flip = settings.metroTileFlip
+    val paused: () -> Boolean = { turnstile.busy }
+
+    @Composable
+    fun CellTile(cell: Cell, width: Dp) {
+        when (cell) {
+            is Cell.App -> AppTile(
+                app = cell.app,
+                width = width,
+                iconLoader = iconLoader,
+                turnstile = turnstile,
+                focusRequester = if (cell.key == firstKey) firstTile else null,
+                onClick = { open(cell.app.packageName, cell.key) },
+                onLongClick = { menuApp = cell.app },
+            )
+            is Cell.Live -> MetroTileFrame(
+                key = cell.key,
+                width = width,
+                turnstile = turnstile,
+                focusRequester = null,
+                onClick = {
+                    when (cell.kind) {
+                        LiveKind.CLOCK, LiveKind.PHOTOS -> enterFrame(cell.key)
+                        LiveKind.WEATHER -> settingsFrom(MetroSettingsTarget.WEATHER, cell.key)
+                        LiveKind.MUSIC -> nowPlaying?.let { open(it.packageName, cell.key) }
+                        LiveKind.SETTINGS -> settingsFrom(
+                            if (updateAvailable) MetroSettingsTarget.UPDATES else MetroSettingsTarget.MAIN,
+                            cell.key,
+                        )
+                    }
+                },
+                onLongClick = null,
+            ) {
+                when (cell.kind) {
+                    LiveKind.CLOCK -> ClockTile(flip, paused)
+                    LiveKind.WEATHER -> weather?.let { WeatherTile(it, settings.weatherCity, flip, paused) }
+                    LiveKind.MUSIC -> nowPlaying?.let { MusicTile(it, flip, paused) }
+                    LiveKind.PHOTOS -> PhotosTile(settings, TileUnit, flip, paused)
+                    LiveKind.SETTINGS -> SettingsTile(updateAvailable)
+                }
+            }
+        }
+    }
+
+    @Composable
+    fun TileColumn(col: List<MetroRow>) {
+        Column(
+            modifier = Modifier.height(ColumnHeight),
+            verticalArrangement = Arrangement.spacedBy(Gap),
+        ) {
+            for (row in col) {
+                when (row) {
+                    is MetroRow.Wide -> CellTile(row.cell, WideWidth)
+                    is MetroRow.Pair -> Row(horizontalArrangement = Arrangement.spacedBy(Gap)) {
+                        CellTile(row.left, TileUnit)
+                        row.right?.let { CellTile(it, TileUnit) }
+                    }
+                }
+            }
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -296,8 +468,31 @@ private fun MetroStart(
                 turnstile.screenW = it.width.toFloat()
                 turnstile.screenH = it.height.toFloat()
             }
-            // Ignore keys while the tiles move or wait hidden (the demo's "busy").
-            .onPreviewKeyEvent { turnstile.busy || awaitingCover },
+            .onPreviewKeyEvent { e ->
+                when {
+                    // Frame Art is up. In a folder slideshow, Left and Right page through the photos;
+                    // any other key closes it.
+                    frameOn -> {
+                        if (e.type == KeyEventType.KeyDown) {
+                            when {
+                                frameNav.canPage && e.key == Key.DirectionRight -> frameNav.next()
+                                frameNav.canPage && e.key == Key.DirectionLeft -> frameNav.previous()
+                                else -> exitFrame()
+                            }
+                        }
+                        true
+                    }
+                    wakingUp -> {
+                        if (e.type == KeyEventType.KeyUp) wakingUp = false
+                        true
+                    }
+                    else -> {
+                        if (e.type == KeyEventType.KeyDown) interaction++ // restarts the Frame Art idle timer
+                        // Ignore keys while the tiles move or wait hidden (the demo's "busy").
+                        turnstile.busy || awaitingCover
+                    }
+                }
+            },
     ) {
         CompositionLocalProvider(LocalBringIntoViewSpec provides bringIntoView) {
             LazyRow(
@@ -306,47 +501,33 @@ private fun MetroStart(
                 horizontalArrangement = Arrangement.spacedBy(Gap),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                items(columns, key = { col -> rowKey(col.first()) }) { col ->
-                    Column(
-                        modifier = Modifier.height(ColumnHeight),
-                        verticalArrangement = Arrangement.spacedBy(Gap),
-                    ) {
-                        for (row in col) {
-                            when (row) {
-                                is MetroRow.Wide -> MetroTile(
-                                    app = row.app,
-                                    width = WideWidth,
-                                    iconLoader = iconLoader,
-                                    turnstile = turnstile,
-                                    focusRequester = if (row.app === apps.first()) firstTile else null,
-                                    onClick = { open(row.app) },
-                                    onLongClick = { menuApp = row.app },
-                                )
-                                is MetroRow.Pair -> Row(horizontalArrangement = Arrangement.spacedBy(Gap)) {
-                                    MetroTile(
-                                        app = row.left,
-                                        width = TileUnit,
-                                        iconLoader = iconLoader,
-                                        turnstile = turnstile,
-                                        focusRequester = if (row.left === apps.first()) firstTile else null,
-                                        onClick = { open(row.left) },
-                                        onLongClick = { menuApp = row.left },
-                                    )
-                                    row.right?.let { right ->
-                                        MetroTile(
-                                            app = right,
-                                            width = TileUnit,
-                                            iconLoader = iconLoader,
-                                            turnstile = turnstile,
-                                            focusRequester = null,
-                                            onClick = { open(right) },
-                                            onLongClick = { menuApp = right },
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
+                items(appColumns, key = { col -> "c:" + col.first().firstKey() }) { col -> TileColumn(col) }
+                item(key = "group-gap") { Spacer(Modifier.width(GroupGap - Gap * 2)) }
+                items(liveColumns, key = { col -> "c:" + col.first().firstKey() }) { col -> TileColumn(col) }
+            }
+        }
+
+        if (frameOn) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                // The "current wallpaper" source draws nothing here: the still wallpaper shows instead.
+                FrameArtContent(
+                    settings = settings,
+                    drift = settings.frameMotion,
+                    driftAmount = { 1f },
+                    cycle = true,
+                    isDark = isDark,
+                    nav = frameNav,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                if (settings.frameNightDim) NightDimScrim(modifier = Modifier.fillMaxSize())
+                if (settings.frameClock) {
+                    FrameClock(
+                        position = settings.frameClockPosition,
+                        size = settings.frameClockSize,
+                        showDate = settings.frameShowDate,
+                        weather = if (settings.frameWeather) weather else null,
+                        modifier = Modifier.fillMaxSize(),
+                    )
                 }
             }
         }
@@ -355,24 +536,17 @@ private fun MetroStart(
     LaunchedEffect(Unit) { runCatching { firstTile.requestFocus() } }
 
     menuApp?.let { app ->
-        val isFavorite = app.packageName in favorites
         AppContextMenu(
             appLabel = app.label,
-            isFavorite = isFavorite,
+            isFavorite = app.packageName in favorites,
             onToggleFavorite = { onToggleFavorite(app.packageName) },
             onMove = null,
             onDismiss = { menuApp = null },
             onAppInfo = { onAppInfo(app.packageName) },
             onUninstall = { onUninstall(app.packageName) },
             onHide = { onHideApp(app.packageName) },
-            onOpenSettings = onOpenSettings,
         )
     }
-}
-
-private fun rowKey(row: MetroRow): String = when (row) {
-    is MetroRow.Wide -> row.app.packageName
-    is MetroRow.Pair -> row.left.packageName
 }
 
 /**
@@ -394,28 +568,23 @@ private fun edgeBringIntoView(edgePx: Float): BringIntoViewSpec = object : Bring
 }
 
 /**
- * One flat, square-cornered tile. An app with a banner shows the banner: it fills a wide tile, and it
- * sits on its own edge colour in a medium tile. An app without a banner shows its icon and name on
- * the accent colour. Focus draws a white outline outside the tile, as the reference demo does.
+ * One flat, square-cornered tile that takes part in the turnstile under [key]. Focus draws a white
+ * outline outside the tile, as the reference demo does.
  */
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-private fun MetroTile(
-    app: AppInfo,
+private fun MetroTileFrame(
+    key: String,
     width: Dp,
-    iconLoader: IconLoader,
     turnstile: Turnstile,
     focusRequester: FocusRequester?,
     onClick: () -> Unit,
-    onLongClick: () -> Unit,
+    onLongClick: (() -> Unit)?,
+    content: @Composable () -> Unit,
 ) {
-    val art: TileArt? by produceState<TileArt?>(initialValue = null, app.packageName) {
-        value = iconLoader.loadTile(app)
-    }
-    val slot = remember(app.packageName) { turnstile.slot(app.packageName) }
+    val slot = remember(key) { turnstile.slot(key) }
     DisposableEffect(slot) { onDispose { turnstile.release(slot) } }
     var focused by remember { mutableStateOf(false) }
-    val wide = width > TileUnit
 
     Surface(
         onClick = onClick,
@@ -446,6 +615,36 @@ private fun MetroTile(
             pressedContainerColor = Color.Black,
         ),
     ) {
+        content()
+    }
+}
+
+/**
+ * An app tile. An app with a banner shows the banner: it fills a wide tile, and it sits on its own
+ * edge colour in a medium tile. An app without a banner shows its icon and name on the accent colour.
+ */
+@Composable
+private fun AppTile(
+    app: AppInfo,
+    width: Dp,
+    iconLoader: IconLoader,
+    turnstile: Turnstile,
+    focusRequester: FocusRequester?,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+) {
+    val art: TileArt? by produceState<TileArt?>(initialValue = null, app.packageName) {
+        value = iconLoader.loadTile(app)
+    }
+    val wide = width > TileUnit
+    MetroTileFrame(
+        key = app.packageName,
+        width = width,
+        turnstile = turnstile,
+        focusRequester = focusRequester,
+        onClick = onClick,
+        onLongClick = onLongClick,
+    ) {
         when (val a = art) {
             is TileArt.Banner -> {
                 if (wide) {
@@ -459,7 +658,7 @@ private fun MetroTile(
                     // Banners are 16:9. In a square tile, centre the banner on its own edge colour,
                     // so it reads as one branded tile.
                     val edge = remember(a) {
-                        runCatching { Color(a.image.asAndroidBitmap().getPixel(0, 0)) }.getOrDefault(Accent)
+                        runCatching { Color(a.image.asAndroidBitmap().getPixel(0, 0)) }.getOrDefault(MetroAccent)
                     }
                     Box(modifier = Modifier.fillMaxSize().background(edge), contentAlignment = Alignment.Center) {
                         Image(
@@ -472,7 +671,7 @@ private fun MetroTile(
                 }
             }
 
-            is TileArt.Fallback -> Box(modifier = Modifier.fillMaxSize().background(Accent)) {
+            is TileArt.Fallback -> Box(modifier = Modifier.fillMaxSize().background(MetroAccent)) {
                 a.icon?.let {
                     Image(
                         bitmap = it,
@@ -489,7 +688,7 @@ private fun MetroTile(
                 )
             }
 
-            null -> Box(modifier = Modifier.fillMaxSize().background(Accent))
+            null -> Box(modifier = Modifier.fillMaxSize().background(MetroAccent))
         }
     }
 }
