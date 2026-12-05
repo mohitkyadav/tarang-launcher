@@ -38,6 +38,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
+import com.tarang.launcher.data.TvArtwork
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
@@ -114,6 +118,8 @@ private const val PAGE_GAP_MS = 40f
 
 // The longest wait for the system to finish showing the launcher before the tiles swing in anyway.
 private const val RETURN_WAIT_MAX_MS = 1_000L
+
+private val WallpaperDim = Color.Black.copy(alpha = 0.15f)
 
 private val LabelStyle = TextStyle(color = Color.White, fontSize = 13.sp)
 
@@ -222,6 +228,8 @@ fun MetroHome(
     Box(modifier = modifier.fillMaxSize().background(Color.Black)) {
         // The wallpaper stays still: only the tiles swing.
         background()
+        // A light dark layer, so the tiles stand out from a busy or bright wallpaper.
+        Box(modifier = Modifier.fillMaxSize().background(WallpaperDim))
         if (apps.isNotEmpty()) {
             MetroStart(
                 apps = apps,
@@ -447,6 +455,9 @@ private fun MetroStart(
                 iconLoader = iconLoader,
                 turnstile = turnstile,
                 focusRequester = if (cell.key == firstKey) firstTile else null,
+                artwork = settings.useAppArtwork && cell.key in settings.artworkApps,
+                flip = flip,
+                paused = paused,
                 onClick = { open(cell.app.packageName, cell.key) },
                 onLongClick = { menuApp = cell.app },
             )
@@ -706,11 +717,7 @@ private fun MetroTileFrame(
     }
 }
 
-/**
- * An app tile. An app with a banner shows the banner: it fills a wide tile, and it sits on its own
- * edge colour in the other sizes. An app without a banner shows its icon on the accent colour, and its
- * name too, except on a small tile (as on Windows 8.1).
- */
+/** An app tile: the app's own face, or a live tile of its posters when App artwork is on for it. */
 @Composable
 private fun AppTile(
     app: AppInfo,
@@ -718,14 +725,12 @@ private fun AppTile(
     iconLoader: IconLoader,
     turnstile: Turnstile,
     focusRequester: FocusRequester?,
+    artwork: Boolean,
+    flip: Boolean,
+    paused: () -> Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
-    val art: TileArt? by produceState<TileArt?>(initialValue = null, app.packageName) {
-        value = iconLoader.loadTile(app)
-    }
-    val wide = size == TileSize.WIDE
-    val iconSize = if (size == TileSize.SMALL) span(1) * 0.62f else span(minOf(size.w, size.h)) * 0.42f
     MetroTileFrame(
         key = app.packageName,
         tileSize = size,
@@ -734,41 +739,73 @@ private fun AppTile(
         onClick = onClick,
         onLongClick = onLongClick,
     ) {
-        when (val a = art) {
-            is TileArt.Banner -> {
-                if (wide) {
-                    Image(
-                        bitmap = a.image,
-                        contentDescription = app.label,
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop,
-                    )
-                } else {
-                    // Banners are 16:9. In a square tile, centre the banner on its own edge colour,
-                    // so it reads as one branded tile.
-                    val edge = remember(a) {
-                        runCatching { Color(a.image.asAndroidBitmap().getPixel(0, 0)) }.getOrDefault(MetroAccent)
-                    }
-                    Box(modifier = Modifier.fillMaxSize().background(edge), contentAlignment = Alignment.Center) {
-                        Image(
-                            bitmap = a.image,
-                            contentDescription = app.label,
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Fit,
-                        )
+        if (artwork) {
+            ArtworkFaces(app, size, iconLoader, flip, paused)
+        } else {
+            AppFace(app, size, iconLoader)
+        }
+    }
+}
+
+/**
+ * The live tile of an app with App artwork on: it flips between the app's own face and the posters
+ * that the app publishes to the TV home screen, one poster on each other flip (as the Windows 8
+ * video and music tiles did). With no posters, it is a normal app tile.
+ */
+@Composable
+private fun ArtworkFaces(
+    app: AppInfo,
+    size: TileSize,
+    iconLoader: IconLoader,
+    flip: Boolean,
+    paused: () -> Boolean,
+) {
+    val context = LocalContext.current
+    val uris by produceState<List<String>>(initialValue = emptyList(), app.packageName) {
+        value = TvArtwork.posterUris(context, app.packageName).shuffled()
+    }
+    if (uris.isEmpty()) {
+        AppFace(app, size, iconLoader)
+        return
+    }
+    val density = LocalDensity.current
+    val reqW = with(density) { span(size.w).roundToPx() }
+    val reqH = with(density) { span(size.h).roundToPx() }
+    // The decoded posters by poster number: the shown one and the next one only.
+    val posters = remember(uris, reqW, reqH) { mutableStateMapOf<Int, ImageBitmap>() }
+    // Odd faces are posters: face 1 is poster 0, face 3 is poster 1, and so on.
+    fun posterOf(face: Int) = (face / 2) % uris.size
+    // Each artwork tile starts at its own time, so they do not all flip together.
+    val startDelay = remember(app.packageName) { (app.packageName.hashCode() and 0x7fffffff) % 6_000L + 1_500L }
+    FlipFaces(
+        enabled = flip,
+        startDelayMs = startDelay,
+        paused = paused,
+        prepare = { next ->
+            if (next % 2 == 1) {
+                val i = posterOf(next)
+                if (!posters.containsKey(i)) {
+                    ArtworkLoader.load(context, uris[i], reqW, reqH)?.let { bmp ->
+                        posters.keys.filter { it != i && it != posterOf(next - 2) }.forEach { posters.remove(it) }
+                        posters[i] = bmp
                     }
                 }
             }
-
-            is TileArt.Fallback -> Box(modifier = Modifier.fillMaxSize().background(MetroAccent)) {
-                a.icon?.let {
-                    Image(
-                        bitmap = it,
-                        contentDescription = null,
-                        modifier = Modifier.align(Alignment.Center).size(iconSize),
-                    )
-                }
-                if (size != TileSize.SMALL) BasicText(
+        },
+    ) { face ->
+        val poster = if (face % 2 == 1) posters[posterOf(face)] else null
+        if (poster == null) {
+            AppFace(app, size, iconLoader)
+        } else {
+            Image(bitmap = poster, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            if (size != TileSize.SMALL) {
+                // A short dark ramp keeps the name readable over a bright poster.
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.55f))),
+                )
+                BasicText(
                     text = app.label,
                     style = LabelStyle,
                     maxLines = 1,
@@ -776,8 +813,65 @@ private fun AppTile(
                     modifier = Modifier.align(Alignment.BottomStart).padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
                 )
             }
-
-            null -> Box(modifier = Modifier.fillMaxSize().background(MetroAccent))
         }
+    }
+}
+
+/**
+ * The app's own face. An app with a banner shows the banner: it fills a wide tile, and it sits on its
+ * own edge colour in the other sizes. An app without a banner shows its icon on the accent colour, and
+ * its name too, except on a small tile (as on Windows 8.1).
+ */
+@Composable
+private fun AppFace(app: AppInfo, size: TileSize, iconLoader: IconLoader) {
+    val art: TileArt? by produceState<TileArt?>(initialValue = null, app.packageName) {
+        value = iconLoader.loadTile(app)
+    }
+    val wide = size == TileSize.WIDE
+    val iconSize = if (size == TileSize.SMALL) span(1) * 0.62f else span(minOf(size.w, size.h)) * 0.42f
+    when (val a = art) {
+        is TileArt.Banner -> {
+            if (wide) {
+                Image(
+                    bitmap = a.image,
+                    contentDescription = app.label,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                )
+            } else {
+                // Banners are 16:9. In a square tile, centre the banner on its own edge colour, so it
+                // reads as one branded tile.
+                val edge = remember(a) {
+                    runCatching { Color(a.image.asAndroidBitmap().getPixel(0, 0)) }.getOrDefault(MetroAccent)
+                }
+                Box(modifier = Modifier.fillMaxSize().background(edge), contentAlignment = Alignment.Center) {
+                    Image(
+                        bitmap = a.image,
+                        contentDescription = app.label,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Fit,
+                    )
+                }
+            }
+        }
+
+        is TileArt.Fallback -> Box(modifier = Modifier.fillMaxSize().background(MetroAccent)) {
+            a.icon?.let {
+                Image(
+                    bitmap = it,
+                    contentDescription = null,
+                    modifier = Modifier.align(Alignment.Center).size(iconSize),
+                )
+            }
+            if (size != TileSize.SMALL) BasicText(
+                text = app.label,
+                style = LabelStyle,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.align(Alignment.BottomStart).padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
+            )
+        }
+
+        null -> Box(modifier = Modifier.fillMaxSize().background(MetroAccent))
     }
 }

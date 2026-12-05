@@ -35,7 +35,10 @@ object ArtworkLoader {
 
     /** Loads [uriString] to just cover [reqW]×[reqH]; 0 means the display size. */
     suspend fun load(context: Context, uriString: String, reqW: Int = 0, reqH: Int = 0): ImageBitmap? {
-        cache.get(uriString)?.let { return it }
+        // A decode for a set size (a Metro tile) has its own cache entry, so a small copy is never
+        // shown as the full-screen wallpaper.
+        val cacheKey = if (reqW > 0 || reqH > 0) "$uriString#${reqW}x$reqH" else uriString
+        cache.get(cacheKey)?.let { return it }
         val screen = screenSizePx(context)
         val w = if (reqW > 0) reqW else screen.width
         val h = if (reqH > 0) reqH else screen.height
@@ -44,7 +47,7 @@ object ArtworkLoader {
                 .onFailure { Log.w(TAG, "fetch failed [$uriString]: ${it.javaClass.simpleName} ${it.message}") }
                 .getOrNull() ?: return@withContext null
             val bmp = runCatching { decodeSampled(bytes, w, h) }.getOrNull()
-            if (bmp == null) Log.w(TAG, "decode failed [$uriString]") else cache.put(uriString, bmp)
+            if (bmp == null) Log.w(TAG, "decode failed [$uriString]") else cache.put(cacheKey, bmp)
             bmp
         }
     }
