@@ -51,6 +51,8 @@ class IconLoader(context: Context) {
         }
     }
     private val colorCache = LruCache<String, Int>(CACHE_ENTRIES)
+    // The plain app icons for the Metro small tiles. There are few small tiles, so a count limit is enough.
+    private val iconCache = LruCache<String, androidx.compose.ui.graphics.ImageBitmap>(SMALL_ICON_ENTRIES)
 
     private val diskDir = File(context.applicationContext.filesDir, "tiles")
     private val indexFile = File(diskDir, "tiles.json")
@@ -67,6 +69,16 @@ class IconLoader(context: Context) {
             val tile = loadTileFromDisk(app) ?: resolveTile(app)
             tileCache.put(app.packageName, tile)
             tile
+        }
+    }
+
+    /** The app's icon (not its banner), for a Metro small tile. Null when the app has no icon. */
+    suspend fun loadIcon(app: AppInfo): androidx.compose.ui.graphics.ImageBitmap? {
+        iconCache.get(app.packageName)?.let { return it }
+        return withContext(Dispatchers.IO) {
+            val bmp = resolveIcon(app)?.toBitmap(ICON_PX, ICON_PX)?.asImageBitmap() ?: return@withContext null
+            iconCache.put(app.packageName, bmp)
+            bmp
         }
     }
 
@@ -185,6 +197,7 @@ class IconLoader(context: Context) {
         const val BANNER_W = 320
         const val BANNER_H = 180 // 16:9 native banner; the UI crops it to the 5:3 tile
         const val ICON_PX = 144
+        const val SMALL_ICON_ENTRIES = 32
         const val PALETTE_PX = 64
         const val UNKNOWN_STAMP = -1L
         val DEFAULT_TILE_ARGB = 0xFF2A2A2C.toInt()

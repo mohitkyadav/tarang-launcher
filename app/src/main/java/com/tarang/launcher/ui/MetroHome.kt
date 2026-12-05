@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -105,10 +106,12 @@ private val SideMargin = 80.dp
 // The space between two tile groups (the apps, then the live tiles), as on the Windows 8 start screen.
 private val GroupGap = 48.dp
 
-// The focus frame sits inside the tile edge, so it never reaches into the 5dp gap or the next tile.
-// A thin dark line inside the white keeps it visible on a white or bright banner.
+// The focus frame sits inside the tile edge: a white band between two thin dark lines, so it shows on
+// a white tile and on a dark one. The focused tile also grows by FocusGrow on its long side (half on
+// each side). That stays inside the 5dp gap, so the tile never touches its neighbour.
 private val FocusOutline = 3.dp
 private val FocusShadow = 1.dp
+private val FocusGrow = 4.dp
 
 // If a started app has not covered the launcher after this long, bring the tiles back.
 private const val LAUNCH_COVER_TIMEOUT_MS = 8_000L
@@ -155,37 +158,45 @@ private val FillOrder: List<Pair<Int, Int>> = buildList {
 }
 
 /**
- * Packs the cells into columns: each tile goes into the first free place of the current column that
- * fits it, so a small or medium tile can fill a hole above a wide one. When nothing fits, a new
- * column starts.
+ * Packs the cells into columns. Each tile goes into the first free place that fits it, in the first
+ * column that has one. So a later small or medium tile fills a hole that a wide tile left in an
+ * earlier column, and the start screen has no gaps. When no column has room, a new column starts.
  */
 private fun packColumns(cells: List<Cell>): List<List<Placed>> {
-    val columns = ArrayList<List<Placed>>()
-    var current = ArrayList<Placed>()
-    val used = BooleanArray(COLUMN_UNITS_W * COLUMN_UNITS_H)
-    fun fits(x: Int, y: Int, w: Int, h: Int): Boolean {
+    val columns = ArrayList<ArrayList<Placed>>()
+    val grids = ArrayList<BooleanArray>()
+    fun fits(used: BooleanArray, x: Int, y: Int, w: Int, h: Int): Boolean {
         if (x + w > COLUMN_UNITS_W || y + h > COLUMN_UNITS_H) return false
         for (j in y until y + h) for (i in x until x + w) if (used[j * COLUMN_UNITS_W + i]) return false
         return true
     }
-    fun place(w: Int, h: Int): Pair<Int, Int>? = FillOrder.firstOrNull { (x, y) ->
-        (w == 1 && h == 1 || (x % 2 == 0 && y % 2 == 0)) && fits(x, y, w, h)
+    fun place(used: BooleanArray, w: Int, h: Int): Pair<Int, Int>? = FillOrder.firstOrNull { (x, y) ->
+        (w == 1 && h == 1 || (x % 2 == 0 && y % 2 == 0)) && fits(used, x, y, w, h)
     }
     for (cell in cells) {
         val w = cell.size.w
         val h = cell.size.h
-        val spot = place(w, h) ?: run {
-            columns.add(current)
-            current = ArrayList()
-            used.fill(false)
-            place(w, h)!!
+        var col = -1
+        var spot: Pair<Int, Int>? = null
+        for (c in grids.indices) {
+            spot = place(grids[c], w, h)
+            if (spot != null) {
+                col = c
+                break
+            }
         }
+        if (spot == null) {
+            grids.add(BooleanArray(COLUMN_UNITS_W * COLUMN_UNITS_H))
+            columns.add(ArrayList())
+            col = grids.lastIndex
+            spot = place(grids[col], w, h)!!
+        }
+        val used = grids[col]
         for (j in spot.second until spot.second + h) for (i in spot.first until spot.first + w) {
             used[j * COLUMN_UNITS_W + i] = true
         }
-        current.add(Placed(cell, spot.first, spot.second))
+        columns[col].add(Placed(cell, spot.first, spot.second))
     }
-    if (current.isNotEmpty()) columns.add(current)
     return columns
 }
 
@@ -681,40 +692,50 @@ private fun MetroTileFrame(
         onLongClick = onLongClick,
         modifier = Modifier
             .turnstileTile(turnstile, slot)
-            .drawWithContent {
-                drawContent()
-                if (focused) {
-                    val stroke = FocusOutline.toPx()
-                    val inset = stroke / 2f
-                    drawRect(
-                        color = Color.White,
-                        topLeft = Offset(inset, inset),
-                        size = Size(size.width - inset * 2f, size.height - inset * 2f),
-                        style = Stroke(width = stroke),
-                    )
-                    val shadow = FocusShadow.toPx()
-                    val shadowInset = stroke + shadow / 2f
-                    drawRect(
-                        color = Color.Black.copy(alpha = 0.35f),
-                        topLeft = Offset(shadowInset, shadowInset),
-                        size = Size(size.width - shadowInset * 2f, size.height - shadowInset * 2f),
-                        style = Stroke(width = shadow),
-                    )
-                }
-            }
             .size(width = span(tileSize.w), height = span(tileSize.h))
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .onFocusChanged { focused = it.isFocused },
         shape = ClickableSurfaceDefaults.shape(RectangleShape),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = focusScale(tileSize)),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = Color.Black,
             focusedContainerColor = Color.Black,
             pressedContainerColor = Color.Black,
         ),
     ) {
-        content()
+        // The frame is drawn inside the Surface, so it grows with the focused tile.
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithContent {
+                    drawContent()
+                    if (focused) drawFocusFrame()
+                },
+        ) {
+            content()
+        }
     }
+}
+
+/** The focused scale that makes the long side of a tile [FocusGrow] longer. */
+private fun focusScale(size: TileSize): Float = 1f + FocusGrow / span(maxOf(size.w, size.h))
+
+/** Draws the focus frame on the inside edge: a dark line, a white band, then a dark line. */
+private fun ContentDrawScope.drawFocusFrame() {
+    val edge = FocusShadow.toPx()
+    val band = FocusOutline.toPx()
+    fun ring(inset: Float, width: Float, color: Color) {
+        val i = inset + width / 2f
+        drawRect(
+            color = color,
+            topLeft = Offset(i, i),
+            size = Size(size.width - i * 2f, size.height - i * 2f),
+            style = Stroke(width = width),
+        )
+    }
+    ring(0f, edge, Color.Black.copy(alpha = 0.45f))
+    ring(edge, band, Color.White)
+    ring(edge + band, edge, Color.Black.copy(alpha = 0.35f))
 }
 
 /** An app tile: the app's own face, or a live tile of its posters when App artwork is on for it. */
@@ -831,7 +852,25 @@ private fun AppFace(app: AppInfo, size: TileSize, iconLoader: IconLoader) {
     val iconSize = if (size == TileSize.SMALL) span(1) * 0.62f else span(minOf(size.w, size.h)) * 0.42f
     when (val a = art) {
         is TileArt.Banner -> {
-            if (wide) {
+            if (size == TileSize.SMALL) {
+                // A 16:9 banner is too small to read in a small tile. Show the app icon on the
+                // banner's edge colour, as the Windows 8.1 small tiles show an icon only.
+                val edge = remember(a) {
+                    runCatching { Color(a.image.asAndroidBitmap().getPixel(0, 0)) }.getOrDefault(MetroAccent)
+                }
+                val icon: ImageBitmap? by produceState<ImageBitmap?>(initialValue = null, app.packageName) {
+                    value = iconLoader.loadIcon(app)
+                }
+                Box(modifier = Modifier.fillMaxSize().background(edge)) {
+                    icon?.let {
+                        Image(
+                            bitmap = it,
+                            contentDescription = app.label,
+                            modifier = Modifier.align(Alignment.Center).size(span(1) * 0.7f),
+                        )
+                    }
+                }
+            } else if (wide) {
                 Image(
                     bitmap = a.image,
                     contentDescription = app.label,
