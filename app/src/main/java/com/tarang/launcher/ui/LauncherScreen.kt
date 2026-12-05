@@ -188,7 +188,27 @@ fun LauncherScreen(
     if (metro && !showSettings) {
         val metroApps = remember(uiState.dockApps, visibleGrid) { uiState.dockApps + visibleGrid }
         val favorites = remember(uiState.dockApps) { uiState.dockApps.mapTo(HashSet()) { it.packageName } }
+        // The wallpaper set in Settings, as one still image behind the tiles: the photo when one is
+        // selected, otherwise the selected gradient. No hover artwork, no Frame Art, no animation.
+        val metroPreset = WallpaperPresets.getOrElse(settings.wallpaperId) { WallpaperPresets.first() }
+        val metroImage = settings.wallpaperImagePath
+        val metroShowImage = settings.useImageWallpaper && metroImage != null &&
+            remember(metroImage) { File(metroImage).exists() }
+        val metroDark = rememberIsDark(settings.theme)
         MetroHome(
+            background = {
+                if (metroShowImage && metroImage != null) {
+                    ImageWallpaper(path = metroImage, isDark = metroDark, modifier = Modifier.fillMaxSize())
+                } else {
+                    AnimatedWallpaper(
+                        preset = metroPreset,
+                        animated = false,
+                        ambient = null,
+                        isDark = metroDark,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            },
             apps = metroApps,
             favorites = favorites,
             iconLoader = container.iconLoader,

@@ -46,8 +46,8 @@ enum class WeatherUnit { CELSIUS, FAHRENHEIT }
 /**
  * The look of the home screen.
  * - [GLASS]: the tvOS-style home (wallpaper, frosted dock, top bar, Frame Art).
- * - [METRO]: a flat tile start screen. It shows only app tiles on black and opens an app with the
- *   turnstile animation. It composes no wallpaper, top bar, weather, or Frame Art.
+ * - [METRO]: a flat tile start screen. It shows only app tiles over the still wallpaper and opens an
+ *   app with the turnstile animation. It composes no top bar, weather, or Frame Art.
  */
 enum class HomeStyle { GLASS, METRO }
 

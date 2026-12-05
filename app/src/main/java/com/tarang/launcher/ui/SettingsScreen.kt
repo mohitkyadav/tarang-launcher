@@ -428,7 +428,7 @@ private fun AppearancePane(
         }
         if (settings.homeStyle == HomeStyle.METRO) {
             Text(
-                "Metro shows only app tiles on black. Hold OK on a tile to open these settings again.",
+                "Metro shows only app tiles over your wallpaper. Hold OK on a tile to open these settings again.",
                 color = LocalLauncherColors.current.textDim,
                 fontSize = 13.sp,
             )

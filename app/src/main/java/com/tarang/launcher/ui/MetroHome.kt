@@ -133,17 +133,18 @@ private fun packColumns(apps: List<AppInfo>, favorites: Set<String>): List<List<
 }
 
 /**
- * The Metro home: only the app tiles, on black. Selecting a tile swings the tiles out with the
+ * The Metro home: only the app tiles, over the wallpaper that is set in Settings. Selecting a tile swings the tiles out with the
  * turnstile and then starts the app. When the launcher shows again, the tiles swing back in.
  *
- * It composes no wallpaper, top bar, weather, sounds, or Frame Art. A frame of animation redraws the
- * visible tiles and recomposes nothing.
+ * The wallpaper is one still image ([background]). It composes no top bar, weather, sounds, or Frame
+ * Art. A frame of animation redraws the visible tiles and recomposes nothing.
  *
  * [enterDirection] is the turnstile direction for the first appearance: forward at start-up, back
  * when the user returns from the settings page.
  */
 @Composable
 fun MetroHome(
+    background: @Composable () -> Unit,
     apps: List<AppInfo>,
     favorites: Set<String>,
     iconLoader: IconLoader,
@@ -160,6 +161,8 @@ fun MetroHome(
     // At home, Back does nothing (as on the glass home).
     BackHandler(enabled = true) { }
     Box(modifier = modifier.fillMaxSize().background(Color.Black)) {
+        // The wallpaper stays still: only the tiles swing.
+        background()
         if (apps.isNotEmpty()) {
             MetroStart(
                 apps = apps,
