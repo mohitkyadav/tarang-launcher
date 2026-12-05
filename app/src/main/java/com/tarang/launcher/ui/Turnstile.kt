@@ -49,7 +49,7 @@ enum class TurnDirection { FORWARD, BACK }
 private enum class Phase { OUT, IN }
 
 /** One tile: its place on screen (root px) and its own matrix buffers, so a frame allocates nothing. */
-class TurnstileSlot internal constructor(val key: String) {
+class TurnstileSlot(val key: String) {
     internal var x = 0f
     internal var y = 0f
     internal var w = 0f
@@ -84,8 +84,18 @@ class Turnstile(private val timeScale: Float = 1f) {
     /** True while a phase runs, or while the tiles wait hidden. The home ignores input then. */
     val busy: Boolean get() = phase != null
 
-    internal fun slot(key: String): TurnstileSlot = slots.getOrPut(key) { TurnstileSlot(key) }
+    /**
+     * Adds a tile's own [slot]. A tile that moves in the layout is composed again with a new slot, so
+     * the newest slot for a key replaces the older one.
+     */
+    internal fun attach(slot: TurnstileSlot) {
+        slots[slot.key] = slot
+    }
 
+    /**
+     * Removes [slot] only when it is still the slot for its key. The old copy of a moved tile can be
+     * removed after the new copy attached, and it must not remove the new slot.
+     */
     internal fun release(slot: TurnstileSlot) {
         if (slots[slot.key] === slot) slots.remove(slot.key)
     }

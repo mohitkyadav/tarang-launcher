@@ -29,6 +29,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -483,7 +484,10 @@ private fun MetroStart(
     fun TileColumn(col: List<Placed>) {
         Box(modifier = Modifier.size(width = ColumnWidth, height = ColumnHeight)) {
             for (p in col) {
-                Box(modifier = Modifier.offset(x = Step * p.x, y = Step * p.y)) { CellTile(p.cell) }
+                // Keyed, so a tile that changes place in its column keeps its state.
+                key(p.cell.key) {
+                    Box(modifier = Modifier.offset(x = Step * p.x, y = Step * p.y)) { CellTile(p.cell) }
+                }
             }
         }
     }
@@ -652,8 +656,13 @@ private fun MetroTileFrame(
     onLongClick: (() -> Unit)?,
     content: @Composable () -> Unit,
 ) {
-    val slot = remember(key) { turnstile.slot(key) }
-    DisposableEffect(slot) { onDispose { turnstile.release(slot) } }
+    // Each tile owns its slot. Two copies of a moving tile never share one, so the removal of the old
+    // copy cannot take the slot from the new copy (that left the new copy out of the animation).
+    val slot = remember(key) { TurnstileSlot(key) }
+    DisposableEffect(slot) {
+        turnstile.attach(slot)
+        onDispose { turnstile.release(slot) }
+    }
     var focused by remember { mutableStateOf(false) }
 
     Surface(
