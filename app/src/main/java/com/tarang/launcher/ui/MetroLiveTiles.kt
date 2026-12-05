@@ -52,6 +52,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.tarang.launcher.R
 import com.tarang.launcher.data.FrameSource
 import com.tarang.launcher.data.LauncherSettings
+import com.tarang.launcher.data.TileSize
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -154,99 +155,171 @@ private fun rememberMinute(): Date {
 
 /** Clock: the time and weekday; the back face is the date, as on the Calendar tile. */
 @Composable
-internal fun ClockTile(flip: Boolean, paused: () -> Boolean) {
+internal fun ClockTile(size: TileSize, flip: Boolean, paused: () -> Boolean) {
     val now = rememberMinute()
     val time = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
     val weekday = remember { SimpleDateFormat("EEEE", Locale.getDefault()) }
     val day = remember { SimpleDateFormat("d", Locale.getDefault()) }
     val month = remember { SimpleDateFormat("MMMM", Locale.getDefault()) }
+    val t = time.format(now)
+    val wd = weekday.format(now).lowercase()
+    val d = day.format(now)
+    val mo = month.format(now).lowercase()
     Box(modifier = Modifier.fillMaxSize().background(MetroAccent)) {
         FlipFaces(enabled = flip, startDelayMs = 0L, paused = paused) { face ->
-            if (face % 2 == 0) {
-                Column(modifier = Modifier.align(Alignment.CenterStart).padding(start = 18.dp, bottom = 12.dp)) {
-                    BasicText(time.format(now), style = style(58, FontWeight.Light))
-                    BasicText(weekday.format(now).lowercase(), style = style(17))
+            val front = face % 2 == 0
+            when (size) {
+                TileSize.SMALL -> BasicText(
+                    if (front) t else d,
+                    style = style(if (front) 18 else 26, FontWeight.Light),
+                    modifier = Modifier.align(Alignment.Center),
+                )
+                TileSize.MEDIUM -> Column(modifier = Modifier.align(Alignment.CenterStart).padding(start = 14.dp, bottom = 16.dp)) {
+                    BasicText(if (front) t else d, style = style(if (front) 40 else 52, FontWeight.Light))
+                    BasicText(if (front) wd else mo, style = style(15))
                 }
-            } else {
-                Row(
-                    modifier = Modifier.align(Alignment.CenterStart).padding(start = 18.dp, bottom = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    BasicText(day.format(now), style = style(64, FontWeight.Light))
-                    Column {
-                        BasicText(weekday.format(now).lowercase(), style = style(17))
-                        BasicText(month.format(now).lowercase(), style = style(17))
+                TileSize.WIDE -> if (front) {
+                    Column(modifier = Modifier.align(Alignment.CenterStart).padding(start = 18.dp, bottom = 12.dp)) {
+                        BasicText(t, style = style(58, FontWeight.Light))
+                        BasicText(wd, style = style(17))
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.align(Alignment.CenterStart).padding(start = 18.dp, bottom = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        BasicText(d, style = style(64, FontWeight.Light))
+                        Column {
+                            BasicText(wd, style = style(17))
+                            BasicText(mo, style = style(17))
+                        }
                     }
                 }
+                TileSize.LARGE -> Column(modifier = Modifier.align(Alignment.CenterStart).padding(start = 22.dp, bottom = 24.dp)) {
+                    BasicText(if (front) t else d, style = style(if (front) 84 else 120, FontWeight.Light))
+                    BasicText(wd, style = style(20))
+                    BasicText(if (front) "$d $mo" else mo, style = style(20))
+                }
             }
-            TileLabel("clock")
+            if (size != TileSize.SMALL) TileLabel("clock")
         }
     }
 }
 
-/** Weather: the temperature, condition and today's range; the back face is the place. */
+/** Weather: the temperature and condition; the back face is today's range and the place. */
 @Composable
-internal fun WeatherTile(weather: WeatherData, city: String?, flip: Boolean, paused: () -> Boolean) {
+internal fun WeatherTile(weather: WeatherData, city: String?, size: TileSize, flip: Boolean, paused: () -> Boolean) {
+    val range = if (weather.high != null && weather.low != null) "${weather.high}° / ${weather.low}°" else null
+    val place = (city ?: "your area").lowercase()
     Box(modifier = Modifier.fillMaxSize().background(MetroAccent)) {
         FlipFaces(enabled = flip, startDelayMs = 2_700L, paused = paused) { face ->
-            if (face % 2 == 0) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().align(Alignment.CenterStart).padding(start = 18.dp, end = 16.dp, bottom = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    BasicText(weather.tempText, style = style(60, FontWeight.Light))
-                    Column(modifier = Modifier.weight(1f)) {
-                        weather.condition?.let { BasicText(it, style = style(16), maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                        if (weather.high != null && weather.low != null) {
-                            BasicText("${weather.high}° / ${weather.low}°", style = style(15))
-                        }
+            val front = face % 2 == 0
+            when (size) {
+                TileSize.SMALL -> BasicText(
+                    if (front) weather.tempText else weather.glyph,
+                    style = style(if (front) 22 else 26, FontWeight.Light),
+                    modifier = Modifier.align(Alignment.Center),
+                )
+                TileSize.MEDIUM -> if (front) {
+                    BasicText(weather.glyph, style = style(22), modifier = Modifier.align(Alignment.TopEnd).padding(10.dp))
+                    Column(modifier = Modifier.align(Alignment.CenterStart).padding(start = 14.dp, bottom = 16.dp)) {
+                        BasicText(weather.tempText, style = style(44, FontWeight.Light))
+                        weather.condition?.let { BasicText(it, style = style(14), maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     }
-                    BasicText(weather.glyph, style = style(34))
+                } else {
+                    Column(modifier = Modifier.align(Alignment.CenterStart).padding(start = 14.dp, end = 10.dp, bottom = 16.dp)) {
+                        range?.let { BasicText(it, style = style(20, FontWeight.Light)) }
+                        BasicText(place, style = style(14), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
-            } else {
-                Column(modifier = Modifier.align(Alignment.CenterStart).padding(start = 18.dp, end = 16.dp, bottom = 14.dp)) {
-                    BasicText(
-                        (city ?: "your area").lowercase(),
-                        style = style(30, FontWeight.Light),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    weather.condition?.let { BasicText("today: $it", style = style(16)) }
+                TileSize.WIDE -> if (front) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().align(Alignment.CenterStart).padding(start = 18.dp, end = 16.dp, bottom = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        BasicText(weather.tempText, style = style(60, FontWeight.Light))
+                        Column(modifier = Modifier.weight(1f)) {
+                            weather.condition?.let { BasicText(it, style = style(16), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                            range?.let { BasicText(it, style = style(15)) }
+                        }
+                        BasicText(weather.glyph, style = style(34))
+                    }
+                } else {
+                    Column(modifier = Modifier.align(Alignment.CenterStart).padding(start = 18.dp, end = 16.dp, bottom = 14.dp)) {
+                        BasicText(place, style = style(30, FontWeight.Light), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        weather.condition?.let { BasicText("today: $it", style = style(16)) }
+                    }
+                }
+                TileSize.LARGE -> if (front) {
+                    BasicText(weather.glyph, style = style(44), modifier = Modifier.align(Alignment.TopEnd).padding(18.dp))
+                    Column(modifier = Modifier.align(Alignment.CenterStart).padding(start = 22.dp, end = 18.dp, bottom = 24.dp)) {
+                        BasicText(weather.tempText, style = style(92, FontWeight.Light))
+                        weather.condition?.let { BasicText(it, style = style(20)) }
+                        range?.let { BasicText(it, style = style(18)) }
+                    }
+                } else {
+                    Column(modifier = Modifier.align(Alignment.CenterStart).padding(start = 22.dp, end = 18.dp, bottom = 24.dp)) {
+                        BasicText(place, style = style(36, FontWeight.Light), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        weather.condition?.let { BasicText("today: $it", style = style(18)) }
+                        range?.let { BasicText(it, style = style(18)) }
+                    }
                 }
             }
-            TileLabel("weather")
+            if (size != TileSize.SMALL) TileLabel("weather")
         }
     }
 }
 
 /** Music: the album art; the back face is the title and artist. */
 @Composable
-internal fun MusicTile(playing: NowPlaying, flip: Boolean, paused: () -> Boolean) {
+internal fun MusicTile(playing: NowPlaying, size: TileSize, flip: Boolean, paused: () -> Boolean) {
     val art = playing.art
+    val small = size == TileSize.SMALL
     Box(modifier = Modifier.fillMaxSize().background(MetroAccent)) {
-        FlipFaces(enabled = flip && art != null, startDelayMs = 5_300L, paused = paused) { face ->
-            if (art != null && face % 2 == 0) {
+        // A small tile has no room for text, so it shows the art only and does not flip.
+        FlipFaces(enabled = flip && art != null && !small, startDelayMs = 5_300L, paused = paused) { face ->
+            if (art != null && (face % 2 == 0 || small)) {
                 Image(bitmap = art, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                // A short dark ramp keeps the label readable over bright album art.
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.55f))),
-                )
-                TileLabel(playing.title)
+                if (!small) {
+                    // A short dark ramp keeps the label readable over bright album art.
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.55f))),
+                    )
+                    TileLabel(playing.title)
+                }
+            } else if (small) {
+                BasicText("♪", style = style(28), modifier = Modifier.align(Alignment.Center))
             } else {
-                Row(
-                    modifier = Modifier.fillMaxSize().padding(14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    if (art != null) {
-                        Image(bitmap = art, contentDescription = null, modifier = Modifier.size(84.dp), contentScale = ContentScale.Crop)
+                val wideRow = size == TileSize.WIDE
+                if (wideRow) {
+                    Row(
+                        modifier = Modifier.fillMaxSize().padding(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        if (art != null) {
+                            Image(bitmap = art, contentDescription = null, modifier = Modifier.size(84.dp), contentScale = ContentScale.Crop)
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            BasicText(playing.title, style = style(22, FontWeight.Light), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            playing.artist?.let { BasicText(it, style = style(15), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        }
                     }
-                    Column(modifier = Modifier.weight(1f)) {
-                        BasicText(playing.title, style = style(22, FontWeight.Light), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        playing.artist?.let { BasicText(it, style = style(15), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                } else {
+                    val large = size == TileSize.LARGE
+                    Column(modifier = Modifier.fillMaxSize().padding(if (large) 22.dp else 14.dp)) {
+                        BasicText(
+                            playing.title,
+                            style = style(if (large) 34 else 18, FontWeight.Light),
+                            maxLines = if (large) 3 else 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        playing.artist?.let {
+                            BasicText(it, style = style(if (large) 18 else 13), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 }
                 TileLabel("now playing")
@@ -257,7 +330,7 @@ internal fun MusicTile(playing: NowPlaying, flip: Boolean, paused: () -> Boolean
 
 /** Photos: the Frame Art photos (or the wallpaper photo). Each flip shows the next photo. */
 @Composable
-internal fun PhotosTile(settings: LauncherSettings, size: Dp, flip: Boolean, paused: () -> Boolean) {
+internal fun PhotosTile(settings: LauncherSettings, size: TileSize, flip: Boolean, paused: () -> Boolean) {
     val context = LocalContext.current
     val sources: List<Any> by produceState<List<Any>>(
         initialValue = emptyList(),
@@ -266,16 +339,18 @@ internal fun PhotosTile(settings: LauncherSettings, size: Dp, flip: Boolean, pau
     ) {
         value = withContext(Dispatchers.IO) { photoSources(context, settings) }
     }
-    val pxSize = with(LocalDensity.current) { size.roundToPx() }
+    // Decode to about the tile's long side (a grid unit is 64dp plus an 8dp gap).
+    val pxSize = with(LocalDensity.current) { (maxOf(size.w, size.h) * 72).dp.roundToPx() }
     // The decoded photos by face number. It holds the shown face and the next one only.
-    val loaded = remember(sources) { mutableStateMapOf<Int, ImageBitmap>() }
+    val loaded = remember(sources, pxSize) { mutableStateMapOf<Int, ImageBitmap>() }
     suspend fun load(face: Int) {
         if (sources.isEmpty() || loaded.containsKey(face)) return
         val bmp = withContext(Dispatchers.IO) { decodeThumb(context, sources[face % sources.size], pxSize) } ?: return
         loaded.keys.filter { it < face - 1 }.forEach { loaded.remove(it) }
         loaded[face] = bmp
     }
-    LaunchedEffect(sources) { load(0) }
+    LaunchedEffect(sources, pxSize) { load(0) }
+    val small = size == TileSize.SMALL
     Box(modifier = Modifier.fillMaxSize().background(MetroAccent)) {
         FlipFaces(
             enabled = flip && sources.size > 1,
@@ -291,30 +366,39 @@ internal fun PhotosTile(settings: LauncherSettings, size: Dp, flip: Boolean, pau
                     painter = painterResource(R.drawable.ic_frame),
                     contentDescription = null,
                     colorFilter = ColorFilter.tint(White),
-                    modifier = Modifier.align(Alignment.Center).size(52.dp),
+                    modifier = Modifier.align(Alignment.Center).size(if (small) 30.dp else 52.dp),
                 )
             }
-            TileLabel("frame art")
+            if (!small) TileLabel("frame art")
         }
     }
 }
 
 /** Settings: a gear. A pending update shows as a badge, as Windows 8 showed counts on tiles. */
 @Composable
-internal fun SettingsTile(updateAvailable: Boolean) {
+internal fun SettingsTile(size: TileSize, updateAvailable: Boolean) {
+    val small = size == TileSize.SMALL
+    val gear = when (size) {
+        TileSize.SMALL -> 30.dp
+        TileSize.MEDIUM -> 52.dp
+        TileSize.WIDE -> 60.dp
+        TileSize.LARGE -> 96.dp
+    }
     Box(modifier = Modifier.fillMaxSize().background(MetroAccent)) {
         Image(
             painter = painterResource(R.drawable.ic_settings),
             contentDescription = null,
             colorFilter = ColorFilter.tint(White),
-            modifier = Modifier.align(Alignment.Center).size(52.dp),
+            modifier = Modifier.align(Alignment.Center).size(gear),
         )
-        TileLabel("settings")
+        if (!small) TileLabel("settings")
         if (updateAvailable) {
             BasicText(
-                "1",
-                style = style(17, FontWeight.SemiBold),
-                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 9.dp),
+                if (size == TileSize.WIDE || size == TileSize.LARGE) "update ready  1" else "1",
+                style = style(if (small) 13 else 17, FontWeight.SemiBold),
+                modifier = Modifier
+                    .align(if (small) Alignment.TopEnd else Alignment.BottomEnd)
+                    .padding(end = if (small) 6.dp else 12.dp, top = if (small) 4.dp else 0.dp, bottom = if (small) 0.dp else 9.dp),
             )
         }
     }

@@ -127,7 +127,7 @@ private sealed interface Cell {
     }
 
     data class Live(val kind: LiveKind, override val size: TileSize) : Cell {
-        override val key: String get() = "live:${kind.name}"
+        override val key: String get() = liveKey(kind)
     }
 }
 
@@ -409,21 +409,27 @@ private fun MetroStart(
     val appColumns = remember(apps, favorites, settings.metroTileSizes) {
         packColumns(apps.map { Cell.App(it, sizeOf(it)) })
     }
-    val liveColumns = remember(hasWeather, hasMusic) {
+    // A live tile without a chosen size: clock, weather and music are wide; the others are medium.
+    fun sizeOf(kind: LiveKind): TileSize = settings.metroTileSizes[liveKey(kind)] ?: when (kind) {
+        LiveKind.CLOCK, LiveKind.WEATHER, LiveKind.MUSIC -> TileSize.WIDE
+        LiveKind.PHOTOS, LiveKind.SETTINGS -> TileSize.MEDIUM
+    }
+    val liveColumns = remember(hasWeather, hasMusic, settings.metroTileSizes) {
         packColumns(
             buildList {
-                add(Cell.Live(LiveKind.CLOCK, TileSize.WIDE))
-                if (hasWeather) add(Cell.Live(LiveKind.WEATHER, TileSize.WIDE))
-                if (hasMusic) add(Cell.Live(LiveKind.MUSIC, TileSize.WIDE))
-                add(Cell.Live(LiveKind.PHOTOS, TileSize.MEDIUM))
-                add(Cell.Live(LiveKind.SETTINGS, TileSize.MEDIUM))
-            },
+                add(LiveKind.CLOCK)
+                if (hasWeather) add(LiveKind.WEATHER)
+                if (hasMusic) add(LiveKind.MUSIC)
+                add(LiveKind.PHOTOS)
+                add(LiveKind.SETTINGS)
+            }.map { Cell.Live(it, sizeOf(it)) },
         )
     }
     val firstKey = apps.first().packageName
     val firstTile = remember { FocusRequester() }
     var menuApp by remember { mutableStateOf<AppInfo?>(null) }
     var resizeApp by remember { mutableStateOf<AppInfo?>(null) }
+    var resizeLive by remember { mutableStateOf<LiveKind?>(null) }
     val density = LocalDensity.current
     val bringIntoView = remember(density) { edgeBringIntoView(with(density) { SideMargin.toPx() }) }
     val flip = settings.metroTileFlip
@@ -457,14 +463,15 @@ private fun MetroStart(
                         )
                     }
                 },
-                onLongClick = null,
+                // A live tile has no app actions: holding OK opens the size menu at once.
+                onLongClick = { resizeLive = cell.kind },
             ) {
                 when (cell.kind) {
-                    LiveKind.CLOCK -> ClockTile(flip, paused)
-                    LiveKind.WEATHER -> weather?.let { WeatherTile(it, settings.weatherCity, flip, paused) }
-                    LiveKind.MUSIC -> nowPlaying?.let { MusicTile(it, flip, paused) }
-                    LiveKind.PHOTOS -> PhotosTile(settings, span(2), flip, paused)
-                    LiveKind.SETTINGS -> SettingsTile(updateAvailable)
+                    LiveKind.CLOCK -> ClockTile(cell.size, flip, paused)
+                    LiveKind.WEATHER -> weather?.let { WeatherTile(it, settings.weatherCity, cell.size, flip, paused) }
+                    LiveKind.MUSIC -> nowPlaying?.let { MusicTile(it, cell.size, flip, paused) }
+                    LiveKind.PHOTOS -> PhotosTile(settings, cell.size, flip, paused)
+                    LiveKind.SETTINGS -> SettingsTile(cell.size, updateAvailable)
                 }
             }
         }
@@ -577,7 +584,30 @@ private fun MetroStart(
             onDismiss = { resizeApp = null },
         )
     }
+
+    resizeLive?.let { kind ->
+        val sizes = TileSize.entries
+        TileSizeMenu(
+            appLabel = kind.label,
+            labels = sizes.map { it.label },
+            selected = sizes.indexOf(sizeOf(kind)),
+            onPick = { i -> onResize(liveKey(kind), sizes[i]) },
+            onDismiss = { resizeLive = null },
+        )
+    }
 }
+
+/** The key a live tile's size is saved under (the same key the turnstile uses). */
+private fun liveKey(kind: LiveKind): String = "live:${kind.name}"
+
+private val LiveKind.label: String
+    get() = when (this) {
+        LiveKind.CLOCK -> "clock"
+        LiveKind.WEATHER -> "weather"
+        LiveKind.MUSIC -> "now playing"
+        LiveKind.PHOTOS -> "frame art"
+        LiveKind.SETTINGS -> "settings"
+    }
 
 private val TileSize.label: String
     get() = when (this) {
