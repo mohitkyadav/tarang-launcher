@@ -226,6 +226,7 @@ fun LauncherScreen(
             onHideApp = { viewModel.setAppHidden(it, true) },
             onAppInfo = { viewModel.openAppInfo(it) },
             onUninstall = { viewModel.uninstallApp(it) },
+            onResize = viewModel::setMetroTileSize,
             settings = settings,
             isDark = metroDark,
             weather = metroWeather,

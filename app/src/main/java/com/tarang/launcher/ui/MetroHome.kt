@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -72,6 +73,7 @@ import com.tarang.launcher.data.AppInfo
 import com.tarang.launcher.data.IconLoader
 import com.tarang.launcher.data.LauncherSettings
 import com.tarang.launcher.data.TileArt
+import com.tarang.launcher.data.TileSize
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
@@ -79,13 +81,20 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
-// Windows 8 start screen geometry, sized for a 960×540dp TV: three rows of square "medium" tiles. A
-// "wide" tile is two mediums and the gap between them.
-private const val ROWS = 3
-private val TileUnit = 136.dp
+// Windows 8.1 start screen geometry, sized for a 960×540dp TV. The grid unit is a small tile (64dp).
+// A column is 4 units wide and 6 units high: three rows of medium tiles. See [TileSize].
+private const val COLUMN_UNITS_W = 4
+private const val COLUMN_UNITS_H = 6
+private val SmallTile = 64.dp
 private val Gap = 8.dp
-private val WideWidth = TileUnit * 2 + Gap
-private val ColumnHeight = TileUnit * ROWS + Gap * (ROWS - 1)
+
+/** The size in dp of [units] grid units, with the gaps between them. */
+private fun span(units: Int): Dp = SmallTile * units + Gap * (units - 1)
+
+/** One grid step: a small tile and one gap. */
+private val Step = SmallTile + Gap
+private val ColumnWidth = span(COLUMN_UNITS_W)
+private val ColumnHeight = span(COLUMN_UNITS_H)
 private val SideMargin = 80.dp
 
 // The space between two tile groups (the apps, then the live tiles), as on the Windows 8 start screen.
@@ -111,52 +120,63 @@ enum class MetroSettingsTarget { MAIN, WEATHER, UPDATES }
 /** One tile in the layout: an app, or a live tile. [key] is unique; it also names the turnstile slot. */
 private sealed interface Cell {
     val key: String
-    val wide: Boolean
+    val size: TileSize
 
-    data class App(val app: AppInfo, override val wide: Boolean) : Cell {
+    data class App(val app: AppInfo, override val size: TileSize) : Cell {
         override val key: String get() = app.packageName
     }
 
-    data class Live(val kind: LiveKind, override val wide: Boolean) : Cell {
+    data class Live(val kind: LiveKind, override val size: TileSize) : Cell {
         override val key: String get() = "live:${kind.name}"
     }
 }
 
-/** One row of a tile column: a wide tile, or one or two medium tiles side by side. */
-private sealed interface MetroRow {
-    data class Wide(val cell: Cell) : MetroRow
-    data class Pair(val left: Cell, val right: Cell?) : MetroRow
+/** A tile placed in a column, at grid unit [x], [y]. */
+private class Placed(val cell: Cell, val x: Int, val y: Int)
+
+/**
+ * The places a tile can take in a column, in fill order: the medium-tile blocks left to right, then
+ * top to bottom, and inside a block the small places in the same order. So four small tiles fill one
+ * medium block, as on Windows 8.1. A tile bigger than small starts only at a block corner.
+ */
+private val FillOrder: List<Pair<Int, Int>> = buildList {
+    for (by in 0 until COLUMN_UNITS_H / 2) for (bx in 0 until COLUMN_UNITS_W / 2) {
+        for (sy in 0..1) for (sx in 0..1) add((bx * 2 + sx) to (by * 2 + sy))
+    }
 }
 
-private fun MetroRow.firstKey(): String = when (this) {
-    is MetroRow.Wide -> cell.key
-    is MetroRow.Pair -> left.key
-}
-
-/** Packs the cells into columns of [ROWS] rows, top to bottom, then left to right (the Windows 8 flow). */
-private fun packColumns(cells: List<Cell>): List<List<MetroRow>> {
-    val columns = ArrayList<List<MetroRow>>()
-    var current = ArrayList<MetroRow>(ROWS)
-    var openPair = -1 // index in [current] of a Pair with an empty right half
-    fun flush() {
-        if (current.isNotEmpty()) columns.add(current)
-        current = ArrayList(ROWS)
-        openPair = -1
+/**
+ * Packs the cells into columns: each tile goes into the first free place of the current column that
+ * fits it, so a small or medium tile can fill a hole above a wide one. When nothing fits, a new
+ * column starts.
+ */
+private fun packColumns(cells: List<Cell>): List<List<Placed>> {
+    val columns = ArrayList<List<Placed>>()
+    var current = ArrayList<Placed>()
+    val used = BooleanArray(COLUMN_UNITS_W * COLUMN_UNITS_H)
+    fun fits(x: Int, y: Int, w: Int, h: Int): Boolean {
+        if (x + w > COLUMN_UNITS_W || y + h > COLUMN_UNITS_H) return false
+        for (j in y until y + h) for (i in x until x + w) if (used[j * COLUMN_UNITS_W + i]) return false
+        return true
+    }
+    fun place(w: Int, h: Int): Pair<Int, Int>? = FillOrder.firstOrNull { (x, y) ->
+        (w == 1 && h == 1 || (x % 2 == 0 && y % 2 == 0)) && fits(x, y, w, h)
     }
     for (cell in cells) {
-        if (cell.wide) {
-            if (current.size == ROWS) flush()
-            current.add(MetroRow.Wide(cell))
-        } else if (openPair >= 0) {
-            current[openPair] = MetroRow.Pair((current[openPair] as MetroRow.Pair).left, cell)
-            openPair = -1
-        } else {
-            if (current.size == ROWS) flush()
-            current.add(MetroRow.Pair(cell, null))
-            openPair = current.lastIndex
+        val w = cell.size.w
+        val h = cell.size.h
+        val spot = place(w, h) ?: run {
+            columns.add(current)
+            current = ArrayList()
+            used.fill(false)
+            place(w, h)!!
         }
+        for (j in spot.second until spot.second + h) for (i in spot.first until spot.first + w) {
+            used[j * COLUMN_UNITS_W + i] = true
+        }
+        current.add(Placed(cell, spot.first, spot.second))
     }
-    flush()
+    if (current.isNotEmpty()) columns.add(current)
     return columns
 }
 
@@ -183,6 +203,7 @@ fun MetroHome(
     onHideApp: (String) -> Unit,
     onAppInfo: (String) -> Unit,
     onUninstall: (String) -> Unit,
+    onResize: (String, TileSize) -> Unit,
     settings: LauncherSettings,
     isDark: Boolean,
     weather: WeatherData?,
@@ -208,6 +229,7 @@ fun MetroHome(
                 onHideApp = onHideApp,
                 onAppInfo = onAppInfo,
                 onUninstall = onUninstall,
+                onResize = onResize,
                 settings = settings,
                 isDark = isDark,
                 weather = weather,
@@ -232,6 +254,7 @@ private fun MetroStart(
     onHideApp: (String) -> Unit,
     onAppInfo: (String) -> Unit,
     onUninstall: (String) -> Unit,
+    onResize: (String, TileSize) -> Unit,
     settings: LauncherSettings,
     isDark: Boolean,
     weather: WeatherData?,
@@ -380,34 +403,38 @@ private fun MetroStart(
     // The apps, then the live tiles. A live tile is there only when it has something to show.
     val hasWeather = settings.weatherOnHome && weather != null
     val hasMusic = nowPlaying != null
-    val appColumns = remember(apps, favorites) {
-        packColumns(apps.map { Cell.App(it, wide = it.packageName in favorites) })
+    // An app without a chosen size is wide when it is a favourite, otherwise medium.
+    fun sizeOf(app: AppInfo): TileSize = settings.metroTileSizes[app.packageName]
+        ?: if (app.packageName in favorites) TileSize.WIDE else TileSize.MEDIUM
+    val appColumns = remember(apps, favorites, settings.metroTileSizes) {
+        packColumns(apps.map { Cell.App(it, sizeOf(it)) })
     }
     val liveColumns = remember(hasWeather, hasMusic) {
         packColumns(
             buildList {
-                add(Cell.Live(LiveKind.CLOCK, wide = true))
-                if (hasWeather) add(Cell.Live(LiveKind.WEATHER, wide = true))
-                if (hasMusic) add(Cell.Live(LiveKind.MUSIC, wide = true))
-                add(Cell.Live(LiveKind.PHOTOS, wide = false))
-                add(Cell.Live(LiveKind.SETTINGS, wide = false))
+                add(Cell.Live(LiveKind.CLOCK, TileSize.WIDE))
+                if (hasWeather) add(Cell.Live(LiveKind.WEATHER, TileSize.WIDE))
+                if (hasMusic) add(Cell.Live(LiveKind.MUSIC, TileSize.WIDE))
+                add(Cell.Live(LiveKind.PHOTOS, TileSize.MEDIUM))
+                add(Cell.Live(LiveKind.SETTINGS, TileSize.MEDIUM))
             },
         )
     }
     val firstKey = apps.first().packageName
     val firstTile = remember { FocusRequester() }
     var menuApp by remember { mutableStateOf<AppInfo?>(null) }
+    var resizeApp by remember { mutableStateOf<AppInfo?>(null) }
     val density = LocalDensity.current
     val bringIntoView = remember(density) { edgeBringIntoView(with(density) { SideMargin.toPx() }) }
     val flip = settings.metroTileFlip
     val paused: () -> Boolean = { turnstile.busy }
 
     @Composable
-    fun CellTile(cell: Cell, width: Dp) {
+    fun CellTile(cell: Cell) {
         when (cell) {
             is Cell.App -> AppTile(
                 app = cell.app,
-                width = width,
+                size = cell.size,
                 iconLoader = iconLoader,
                 turnstile = turnstile,
                 focusRequester = if (cell.key == firstKey) firstTile else null,
@@ -416,7 +443,7 @@ private fun MetroStart(
             )
             is Cell.Live -> MetroTileFrame(
                 key = cell.key,
-                width = width,
+                tileSize = cell.size,
                 turnstile = turnstile,
                 focusRequester = null,
                 onClick = {
@@ -436,7 +463,7 @@ private fun MetroStart(
                     LiveKind.CLOCK -> ClockTile(flip, paused)
                     LiveKind.WEATHER -> weather?.let { WeatherTile(it, settings.weatherCity, flip, paused) }
                     LiveKind.MUSIC -> nowPlaying?.let { MusicTile(it, flip, paused) }
-                    LiveKind.PHOTOS -> PhotosTile(settings, TileUnit, flip, paused)
+                    LiveKind.PHOTOS -> PhotosTile(settings, span(2), flip, paused)
                     LiveKind.SETTINGS -> SettingsTile(updateAvailable)
                 }
             }
@@ -444,19 +471,10 @@ private fun MetroStart(
     }
 
     @Composable
-    fun TileColumn(col: List<MetroRow>) {
-        Column(
-            modifier = Modifier.height(ColumnHeight),
-            verticalArrangement = Arrangement.spacedBy(Gap),
-        ) {
-            for (row in col) {
-                when (row) {
-                    is MetroRow.Wide -> CellTile(row.cell, WideWidth)
-                    is MetroRow.Pair -> Row(horizontalArrangement = Arrangement.spacedBy(Gap)) {
-                        CellTile(row.left, TileUnit)
-                        row.right?.let { CellTile(it, TileUnit) }
-                    }
-                }
+    fun TileColumn(col: List<Placed>) {
+        Box(modifier = Modifier.size(width = ColumnWidth, height = ColumnHeight)) {
+            for (p in col) {
+                Box(modifier = Modifier.offset(x = Step * p.x, y = Step * p.y)) { CellTile(p.cell) }
             }
         }
     }
@@ -501,9 +519,9 @@ private fun MetroStart(
                 horizontalArrangement = Arrangement.spacedBy(Gap),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                items(appColumns, key = { col -> "c:" + col.first().firstKey() }) { col -> TileColumn(col) }
+                items(appColumns, key = { col -> "c:" + col.first().cell.key }) { col -> TileColumn(col) }
                 item(key = "group-gap") { Spacer(Modifier.width(GroupGap - Gap * 2)) }
-                items(liveColumns, key = { col -> "c:" + col.first().firstKey() }) { col -> TileColumn(col) }
+                items(liveColumns, key = { col -> "c:" + col.first().cell.key }) { col -> TileColumn(col) }
             }
         }
 
@@ -545,9 +563,29 @@ private fun MetroStart(
             onAppInfo = { onAppInfo(app.packageName) },
             onUninstall = { onUninstall(app.packageName) },
             onHide = { onHideApp(app.packageName) },
+            onResize = { menuApp = null; resizeApp = app },
+        )
+    }
+
+    resizeApp?.let { app ->
+        val sizes = TileSize.entries
+        TileSizeMenu(
+            appLabel = app.label,
+            labels = sizes.map { it.label },
+            selected = sizes.indexOf(sizeOf(app)),
+            onPick = { i -> onResize(app.packageName, sizes[i]) },
+            onDismiss = { resizeApp = null },
         )
     }
 }
+
+private val TileSize.label: String
+    get() = when (this) {
+        TileSize.SMALL -> "Small"
+        TileSize.MEDIUM -> "Medium"
+        TileSize.WIDE -> "Wide"
+        TileSize.LARGE -> "Large"
+    }
 
 /**
  * Scrolls only when the focused tile is not fully on screen, and then keeps [edgePx] of space beside
@@ -575,7 +613,7 @@ private fun edgeBringIntoView(edgePx: Float): BringIntoViewSpec = object : Bring
 @Composable
 private fun MetroTileFrame(
     key: String,
-    width: Dp,
+    tileSize: TileSize,
     turnstile: Turnstile,
     focusRequester: FocusRequester?,
     onClick: () -> Unit,
@@ -604,7 +642,7 @@ private fun MetroTileFrame(
                     )
                 }
             }
-            .size(width = width, height = TileUnit)
+            .size(width = span(tileSize.w), height = span(tileSize.h))
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .onFocusChanged { focused = it.isFocused },
         shape = ClickableSurfaceDefaults.shape(RectangleShape),
@@ -621,12 +659,13 @@ private fun MetroTileFrame(
 
 /**
  * An app tile. An app with a banner shows the banner: it fills a wide tile, and it sits on its own
- * edge colour in a medium tile. An app without a banner shows its icon and name on the accent colour.
+ * edge colour in the other sizes. An app without a banner shows its icon on the accent colour, and its
+ * name too, except on a small tile (as on Windows 8.1).
  */
 @Composable
 private fun AppTile(
     app: AppInfo,
-    width: Dp,
+    size: TileSize,
     iconLoader: IconLoader,
     turnstile: Turnstile,
     focusRequester: FocusRequester?,
@@ -636,10 +675,11 @@ private fun AppTile(
     val art: TileArt? by produceState<TileArt?>(initialValue = null, app.packageName) {
         value = iconLoader.loadTile(app)
     }
-    val wide = width > TileUnit
+    val wide = size == TileSize.WIDE
+    val iconSize = if (size == TileSize.SMALL) span(1) * 0.62f else span(minOf(size.w, size.h)) * 0.42f
     MetroTileFrame(
         key = app.packageName,
-        width = width,
+        tileSize = size,
         turnstile = turnstile,
         focusRequester = focusRequester,
         onClick = onClick,
@@ -676,10 +716,10 @@ private fun AppTile(
                     Image(
                         bitmap = it,
                         contentDescription = null,
-                        modifier = Modifier.align(Alignment.Center).size(TileUnit * 0.42f),
+                        modifier = Modifier.align(Alignment.Center).size(iconSize),
                     )
                 }
-                BasicText(
+                if (size != TileSize.SMALL) BasicText(
                     text = app.label,
                     style = LabelStyle,
                     maxLines = 1,

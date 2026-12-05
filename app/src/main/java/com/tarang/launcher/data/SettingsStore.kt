@@ -52,6 +52,17 @@ enum class WeatherUnit { CELSIUS, FAHRENHEIT }
 enum class HomeStyle { GLASS, METRO }
 
 /**
+ * A Metro tile size, in small-tile units (the Windows 8.1 sizes). A column of the start screen is 4
+ * units wide and 6 units high.
+ */
+enum class TileSize(val w: Int, val h: Int) {
+    SMALL(1, 1),
+    MEDIUM(2, 2),
+    WIDE(4, 2),
+    LARGE(4, 4),
+}
+
+/**
  * The transition "personality" used for the four big moves (enter/exit Frame Art, launch/return an
  * app). An experiment switch so the different motion languages can be A/B'd live on-device.
  *
@@ -72,6 +83,8 @@ data class LauncherSettings(
     val homeStyle: HomeStyle = HomeStyle.GLASS,
     /** Metro live tiles (clock, weather, music, photos) flip now and then to show more. */
     val metroTileFlip: Boolean = true,
+    /** The size the user chose for each Metro app tile, by package. Apps not here use the default size. */
+    val metroTileSizes: Map<String, TileSize> = emptyMap(),
     val wallpaperId: Int = 0,
     /** Frosted-glass blur behind the top bar and dock. Off = a flat tint (no backdrop capture/blur).
      *  Defaults off: it's the single biggest GPU cost on weak TVs, so opt in rather than out. */
@@ -146,6 +159,7 @@ class SettingsStore(context: Context) {
         LauncherSettings(
             homeStyle = runCatching { HomeStyle.valueOf(p[HOME_STYLE] ?: "GLASS") }.getOrDefault(HomeStyle.GLASS),
             metroTileFlip = p[METRO_TILE_FLIP] ?: true,
+            metroTileSizes = parseTileSizes(p[METRO_TILE_SIZES]),
             wallpaperId = p[WALLPAPER_ID] ?: 0,
             glassBlur = p[GLASS_BLUR] ?: false,
             columns = (p[COLUMNS] ?: DEFAULT_COLUMNS).coerceIn(MIN_COLUMNS, MAX_COLUMNS),
@@ -269,6 +283,19 @@ class SettingsStore(context: Context) {
     suspend fun setHomeStyle(style: HomeStyle) = dataStore.edit { it[HOME_STYLE] = style.name }
     suspend fun setMetroTileFlip(value: Boolean) = dataStore.edit { it[METRO_TILE_FLIP] = value }
 
+    /** Saves the size of one Metro app tile. */
+    suspend fun setMetroTileSize(packageName: String, size: TileSize) = dataStore.edit { p ->
+        val others = (p[METRO_TILE_SIZES] ?: emptySet()).filterNot { it.substringBefore('=') == packageName }
+        p[METRO_TILE_SIZES] = others.toSet() + "$packageName=${size.name}"
+    }
+
+    /** Reads the "package=SIZE" entries; an entry that does not parse is ignored. */
+    private fun parseTileSizes(entries: Set<String>?): Map<String, TileSize> =
+        entries.orEmpty().mapNotNull { e ->
+            val size = runCatching { TileSize.valueOf(e.substringAfter('=')) }.getOrNull()
+            if (size == null || !e.contains('=')) null else e.substringBefore('=') to size
+        }.toMap()
+
     private companion object {
         val WALLPAPER_ID = intPreferencesKey("wallpaper_id")
         val GLASS_BLUR = booleanPreferencesKey("glass_blur")
@@ -303,5 +330,6 @@ class SettingsStore(context: Context) {
         val NAV_SOUNDS = booleanPreferencesKey("nav_sounds")
         val HOME_STYLE = stringPreferencesKey("home_style")
         val METRO_TILE_FLIP = booleanPreferencesKey("metro_tile_flip")
+        val METRO_TILE_SIZES = stringSetPreferencesKey("metro_tile_sizes")
     }
 }
