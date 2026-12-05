@@ -90,6 +90,7 @@ import com.tarang.launcher.data.FRAME_INTERVALS
 import com.tarang.launcher.data.FrameClockPosition
 import com.tarang.launcher.data.FrameClockSize
 import com.tarang.launcher.data.FrameSource
+import com.tarang.launcher.data.HomeStyle
 import com.tarang.launcher.data.LauncherSettings
 import com.tarang.launcher.data.MAX_COLUMNS
 import com.tarang.launcher.data.MIN_COLUMNS
@@ -133,6 +134,7 @@ fun SettingsScreen(
     onToggleArtworkApp: (String, Boolean) -> Unit,
     theme: ThemeMode,
     onTheme: (ThemeMode) -> Unit,
+    onHomeStyle: (HomeStyle) -> Unit,
     hiddenApps: List<AppInfo>,
     onUnhideApp: (String) -> Unit,
     onFrameSource: (FrameSource) -> Unit,
@@ -251,6 +253,7 @@ fun SettingsScreen(
                         onToggleArtworkApp = onToggleArtworkApp,
                         theme = theme,
                         onTheme = onTheme,
+                        onHomeStyle = onHomeStyle,
                         onUseFrameArtWallpaper = onUseFrameArtWallpaper,
                         nowPlaying = settings.nowPlaying,
                         onNowPlaying = onNowPlaying,
@@ -402,6 +405,7 @@ private fun AppearancePane(
     onToggleArtworkApp: (String, Boolean) -> Unit,
     theme: ThemeMode,
     onTheme: (ThemeMode) -> Unit,
+    onHomeStyle: (HomeStyle) -> Unit,
     onUseFrameArtWallpaper: (Boolean) -> Unit,
     nowPlaying: Boolean,
     onNowPlaying: (Boolean) -> Unit,
@@ -416,6 +420,19 @@ private fun AppearancePane(
         verticalArrangement = Arrangement.spacedBy(22.dp),
     ) {
         PaneTitle("Appearance")
+
+        SectionLabel("Home style")
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            ToggleChip("Glass", settings.homeStyle == HomeStyle.GLASS) { onHomeStyle(HomeStyle.GLASS) }
+            ToggleChip("Metro", settings.homeStyle == HomeStyle.METRO) { onHomeStyle(HomeStyle.METRO) }
+        }
+        if (settings.homeStyle == HomeStyle.METRO) {
+            Text(
+                "Metro shows only app tiles on black. Hold OK on a tile to open these settings again.",
+                color = LocalLauncherColors.current.textDim,
+                fontSize = 13.sp,
+            )
+        }
 
         // Order: the fundamentals people reach for first (theme, grid density, wallpaper), then the
         // wallpaper family grouped together, then chrome/extras, with the experimental motion switch

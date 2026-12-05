@@ -44,6 +44,14 @@ enum class FrameClockSize { SMALL, MEDIUM, LARGE }
 enum class WeatherUnit { CELSIUS, FAHRENHEIT }
 
 /**
+ * The look of the home screen.
+ * - [GLASS]: the tvOS-style home (wallpaper, frosted dock, top bar, Frame Art).
+ * - [METRO]: a flat tile start screen. It shows only app tiles on black and opens an app with the
+ *   turnstile animation. It composes no wallpaper, top bar, weather, or Frame Art.
+ */
+enum class HomeStyle { GLASS, METRO }
+
+/**
  * The transition "personality" used for the four big moves (enter/exit Frame Art, launch/return an
  * app). An experiment switch so the different motion languages can be A/B'd live on-device.
  *
@@ -60,6 +68,8 @@ val FRAME_AUTOSTART_TIMEOUTS = listOf(0, 60, 120, 300, 600, 1800)
 
 /** User-tunable launcher look (set from the in-app settings panel). */
 data class LauncherSettings(
+    /** The look of the home screen. */
+    val homeStyle: HomeStyle = HomeStyle.GLASS,
     val wallpaperId: Int = 0,
     /** Frosted-glass blur behind the top bar and dock. Off = a flat tint (no backdrop capture/blur).
      *  Defaults off: it's the single biggest GPU cost on weak TVs, so opt in rather than out. */
@@ -132,6 +142,7 @@ class SettingsStore(context: Context) {
 
     val settings: Flow<LauncherSettings> = dataStore.data.map { p ->
         LauncherSettings(
+            homeStyle = runCatching { HomeStyle.valueOf(p[HOME_STYLE] ?: "GLASS") }.getOrDefault(HomeStyle.GLASS),
             wallpaperId = p[WALLPAPER_ID] ?: 0,
             glassBlur = p[GLASS_BLUR] ?: false,
             columns = (p[COLUMNS] ?: DEFAULT_COLUMNS).coerceIn(MIN_COLUMNS, MAX_COLUMNS),
@@ -252,6 +263,7 @@ class SettingsStore(context: Context) {
     suspend fun setFrameNightDim(value: Boolean) = dataStore.edit { it[FRAME_NIGHT_DIM] = value }
     suspend fun setNowPlaying(value: Boolean) = dataStore.edit { it[NOW_PLAYING] = value }
     suspend fun setNavSounds(value: Boolean) = dataStore.edit { it[NAV_SOUNDS] = value }
+    suspend fun setHomeStyle(style: HomeStyle) = dataStore.edit { it[HOME_STYLE] = style.name }
 
     private companion object {
         val WALLPAPER_ID = intPreferencesKey("wallpaper_id")
@@ -285,5 +297,6 @@ class SettingsStore(context: Context) {
         val FRAME_NIGHT_DIM = booleanPreferencesKey("frame_night_dim")
         val NOW_PLAYING = booleanPreferencesKey("now_playing")
         val NAV_SOUNDS = booleanPreferencesKey("nav_sounds")
+        val HOME_STYLE = stringPreferencesKey("home_style")
     }
 }

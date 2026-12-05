@@ -79,6 +79,7 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import com.tarang.launcher.R
 import com.tarang.launcher.data.FrameSource
+import com.tarang.launcher.data.HomeStyle
 import com.tarang.launcher.data.LauncherSettings
 import com.tarang.launcher.data.WeatherUnit
 import com.tarang.launcher.di.AppContainer
@@ -174,6 +175,32 @@ fun LauncherScreen(
     // Filter the hidden apps once (not on every recomposition) so the grid list stays stable.
     val visibleGrid = remember(uiState.gridApps, settings.hiddenApps) {
         uiState.gridApps.filterNot { it.packageName in settings.hiddenApps }
+    }
+
+    // Metro home: only the tiles. Return here, before any of the glass home (wallpaper, top bar,
+    // weather, now playing, Frame Art, sounds) is composed, so that none of it costs anything. The
+    // settings page still opens over the glass composition below.
+    val metro = settings.homeStyle == HomeStyle.METRO
+    // The first Metro appearance swings forward; a return from the settings page swings back.
+    var metroShown by remember { mutableStateOf(false) }
+    if (metro && !showSettings) {
+        val metroApps = remember(uiState.dockApps, visibleGrid) { uiState.dockApps + visibleGrid }
+        val favorites = remember(uiState.dockApps) { uiState.dockApps.mapTo(HashSet()) { it.packageName } }
+        MetroHome(
+            apps = metroApps,
+            favorites = favorites,
+            iconLoader = container.iconLoader,
+            launchApp = viewModel::launchApp,
+            onToggleFavorite = viewModel::toggleFavorite,
+            onHideApp = { viewModel.setAppHidden(it, true) },
+            onAppInfo = { viewModel.openAppInfo(it) },
+            onUninstall = { viewModel.uninstallApp(it) },
+            onOpenSettings = { openSettingsAtUpdates = false; showSettings = true },
+            enterDirection = if (metroShown) TurnDirection.BACK else TurnDirection.FORWARD,
+            modifier = modifier,
+        )
+        SideEffect { metroShown = true }
+        return
     }
     val preset = WallpaperPresets.getOrElse(settings.wallpaperId) { WallpaperPresets.first() }
     val imagePath = settings.wallpaperImagePath
@@ -574,6 +601,7 @@ fun LauncherScreen(
                     onToggleArtworkApp = viewModel::setArtworkApp,
                     theme = settings.theme,
                     onTheme = viewModel::setTheme,
+                    onHomeStyle = viewModel::setHomeStyle,
                     hiddenApps = uiState.allApps.filter { it.packageName in settings.hiddenApps },
                     onUnhideApp = { viewModel.setAppHidden(it, false) },
                     onFrameSource = viewModel::setFrameSource,

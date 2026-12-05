@@ -182,6 +182,8 @@ class LauncherViewModel(
         viewModelScope.launch { settingsStore.setArtworkApp(packageName, enabled) }.let {}
     fun setTheme(mode: com.tarang.launcher.data.ThemeMode) =
         viewModelScope.launch { settingsStore.setTheme(mode) }.let {}
+    fun setHomeStyle(style: com.tarang.launcher.data.HomeStyle) =
+        viewModelScope.launch { settingsStore.setHomeStyle(style) }.let {}
     fun setAppHidden(packageName: String, hidden: Boolean) =
         viewModelScope.launch { settingsStore.setAppHidden(packageName, hidden) }.let {}
     fun setFrameSource(source: com.tarang.launcher.data.FrameSource) =
