@@ -1,8 +1,5 @@
 package com.tarang.launcher.ui
 
-import android.content.Context
-import android.graphics.BitmapFactory
-import android.net.Uri
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
@@ -23,9 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -33,30 +28,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.tarang.launcher.R
-import com.tarang.launcher.data.FrameSource
-import com.tarang.launcher.data.LauncherSettings
 import com.tarang.launcher.data.TileSize
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
-import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -74,8 +59,11 @@ private const val FLIP_OUT_MS = 220
 private const val FLIP_IN_MS = 280
 
 private val White = Color.White
+// The text sizes below are for the first tile grid (64dp units). The grid is now 54dp, so all
+// text scales down by the same amount.
+private const val TEXT_SCALE = 0.84f
 private fun style(size: Int, weight: FontWeight = FontWeight.Normal) =
-    TextStyle(color = White, fontSize = size.sp, fontWeight = weight, lineHeight = (size * 1.15f).sp)
+    TextStyle(color = White, fontSize = (size * TEXT_SCALE).sp, fontWeight = weight, lineHeight = (size * TEXT_SCALE * 1.15f).sp)
 
 /**
  * Shows [content] for an ever-increasing face number, and flips to the next face now and then: the
@@ -301,7 +289,7 @@ internal fun MusicTile(playing: NowPlaying, size: TileSize, flip: Boolean, pause
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
                         if (art != null) {
-                            Image(bitmap = art, contentDescription = null, modifier = Modifier.size(84.dp), contentScale = ContentScale.Crop)
+                            Image(bitmap = art, contentDescription = null, modifier = Modifier.size(72.dp), contentScale = ContentScale.Crop)
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             BasicText(playing.title, style = style(22, FontWeight.Light), maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -328,49 +316,23 @@ internal fun MusicTile(playing: NowPlaying, size: TileSize, flip: Boolean, pause
     }
 }
 
-/** Photos: the Frame Art photos (or the wallpaper photo). Each flip shows the next photo. */
+/** Frame Art: the frame icon only. It does not flip. */
 @Composable
-internal fun PhotosTile(settings: LauncherSettings, size: TileSize, flip: Boolean, paused: () -> Boolean) {
-    val context = LocalContext.current
-    val sources: List<Any> by produceState<List<Any>>(
-        initialValue = emptyList(),
-        settings.frameSource, settings.frameFolderId, settings.frameImagePath,
-        settings.useImageWallpaper, settings.wallpaperImagePath,
-    ) {
-        value = withContext(Dispatchers.IO) { photoSources(context, settings) }
+internal fun FrameArtTile(size: TileSize) {
+    val icon = when (size) {
+        TileSize.SMALL -> 26.dp
+        TileSize.MEDIUM -> 44.dp
+        TileSize.WIDE -> 50.dp
+        TileSize.LARGE -> 80.dp
     }
-    // Decode to about the tile's long side (a grid unit is 64dp plus an 8dp gap).
-    val pxSize = with(LocalDensity.current) { (maxOf(size.w, size.h) * 72).dp.roundToPx() }
-    // The decoded photos by face number. It holds the shown face and the next one only.
-    val loaded = remember(sources, pxSize) { mutableStateMapOf<Int, ImageBitmap>() }
-    suspend fun load(face: Int) {
-        if (sources.isEmpty() || loaded.containsKey(face)) return
-        val bmp = withContext(Dispatchers.IO) { decodeThumb(context, sources[face % sources.size], pxSize) } ?: return
-        loaded.keys.filter { it < face - 1 }.forEach { loaded.remove(it) }
-        loaded[face] = bmp
-    }
-    LaunchedEffect(sources, pxSize) { load(0) }
-    val small = size == TileSize.SMALL
     Box(modifier = Modifier.fillMaxSize().background(MetroAccent)) {
-        FlipFaces(
-            enabled = flip && sources.size > 1,
-            startDelayMs = 4_100L,
-            paused = paused,
-            prepare = { next -> load(next) },
-        ) { face ->
-            val p = loaded[face]
-            if (p != null) {
-                Image(bitmap = p, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            } else {
-                Image(
-                    painter = painterResource(R.drawable.ic_frame),
-                    contentDescription = null,
-                    colorFilter = ColorFilter.tint(White),
-                    modifier = Modifier.align(Alignment.Center).size(if (small) 30.dp else 52.dp),
-                )
-            }
-            if (!small) TileLabel("frame art")
-        }
+        Image(
+            painter = painterResource(R.drawable.ic_frame),
+            contentDescription = null,
+            colorFilter = ColorFilter.tint(White),
+            modifier = Modifier.align(Alignment.Center).size(icon),
+        )
+        if (size != TileSize.SMALL) TileLabel("frame art")
     }
 }
 
@@ -379,10 +341,10 @@ internal fun PhotosTile(settings: LauncherSettings, size: TileSize, flip: Boolea
 internal fun SettingsTile(size: TileSize, updateAvailable: Boolean) {
     val small = size == TileSize.SMALL
     val gear = when (size) {
-        TileSize.SMALL -> 30.dp
-        TileSize.MEDIUM -> 52.dp
-        TileSize.WIDE -> 60.dp
-        TileSize.LARGE -> 96.dp
+        TileSize.SMALL -> 26.dp
+        TileSize.MEDIUM -> 44.dp
+        TileSize.WIDE -> 50.dp
+        TileSize.LARGE -> 80.dp
     }
     Box(modifier = Modifier.fillMaxSize().background(MetroAccent)) {
         Image(
@@ -403,28 +365,3 @@ internal fun SettingsTile(size: TileSize, updateAvailable: Boolean) {
         }
     }
 }
-
-/** The photos the Photos tile cycles through: the Frame Art source, else the wallpaper photo. */
-private fun photoSources(context: Context, s: LauncherSettings): List<Any> = when {
-    s.frameSource == FrameSource.FOLDER && s.frameFolderId != null -> framePhotoUris(context, s.frameFolderId!!, limit = 60)
-    s.frameSource == FrameSource.SINGLE && s.frameImagePath != null -> listOf(File(s.frameImagePath!!))
-    s.useImageWallpaper && s.wallpaperImagePath != null -> listOf(File(s.wallpaperImagePath!!))
-    else -> emptyList()
-}
-
-/** Decodes a photo (a content Uri or a File) down-sampled to about [target] px on its short side. */
-private fun decodeThumb(context: Context, source: Any, target: Int): ImageBitmap? = runCatching {
-    fun open() = when (source) {
-        is Uri -> context.contentResolver.openInputStream(source)
-        is File -> source.inputStream()
-        else -> null
-    }
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    open()?.use { BitmapFactory.decodeStream(it, null, bounds) }
-    val short = minOf(bounds.outWidth, bounds.outHeight)
-    if (short <= 0) return null
-    var sample = 1
-    while (short / (sample * 2) >= target) sample *= 2
-    val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-    open()?.use { BitmapFactory.decodeStream(it, null, opts) }?.asImageBitmap()
-}.getOrNull()

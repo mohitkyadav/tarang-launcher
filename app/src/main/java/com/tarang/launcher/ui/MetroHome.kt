@@ -81,12 +81,12 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
-// Windows 8.1 start screen geometry, sized for a 960×540dp TV. The grid unit is a small tile (64dp).
+// Windows 8.1 start screen geometry, sized for a 960×540dp TV. The grid unit is a small tile (54dp).
 // A column is 4 units wide and 6 units high: three rows of medium tiles. See [TileSize].
 private const val COLUMN_UNITS_W = 4
 private const val COLUMN_UNITS_H = 6
-private val SmallTile = 64.dp
-private val Gap = 8.dp
+private val SmallTile = 54.dp
+private val Gap = 6.dp
 
 /** The size in dp of [units] grid units, with the gaps between them. */
 private fun span(units: Int): Dp = SmallTile * units + Gap * (units - 1)
@@ -112,7 +112,7 @@ private const val PAGE_GAP_MS = 40f
 // The longest wait for the system to finish showing the launcher before the tiles swing in anyway.
 private const val RETURN_WAIT_MAX_MS = 1_000L
 
-private val LabelStyle = TextStyle(color = Color.White, fontSize = 15.sp)
+private val LabelStyle = TextStyle(color = Color.White, fontSize = 13.sp)
 
 /** Where a Metro tile opens the settings page. */
 enum class MetroSettingsTarget { MAIN, WEATHER, UPDATES }
@@ -470,7 +470,7 @@ private fun MetroStart(
                     LiveKind.CLOCK -> ClockTile(cell.size, flip, paused)
                     LiveKind.WEATHER -> weather?.let { WeatherTile(it, settings.weatherCity, cell.size, flip, paused) }
                     LiveKind.MUSIC -> nowPlaying?.let { MusicTile(it, cell.size, flip, paused) }
-                    LiveKind.PHOTOS -> PhotosTile(settings, cell.size, flip, paused)
+                    LiveKind.PHOTOS -> FrameArtTile(cell.size)
                     LiveKind.SETTINGS -> SettingsTile(cell.size, updateAvailable)
                 }
             }
