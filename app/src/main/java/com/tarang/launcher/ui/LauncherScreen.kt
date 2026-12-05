@@ -107,6 +107,8 @@ private const val LAUNCH_COVER_TIMEOUT_MS = 8_000L
 fun LauncherScreen(
     container: AppContainer,
     modifier: Modifier = Modifier,
+    // Counts the activity window enter animations that are complete (see HomeActivity).
+    enterAnimationsDone: kotlinx.coroutines.flow.StateFlow<Int>? = null,
 ) {
     val viewModel: LauncherViewModel = viewModel(
         factory = LauncherViewModel.provideFactory(
@@ -197,6 +199,7 @@ fun LauncherScreen(
             onUninstall = { viewModel.uninstallApp(it) },
             onOpenSettings = { openSettingsAtUpdates = false; showSettings = true },
             enterDirection = if (metroShown) TurnDirection.BACK else TurnDirection.FORWARD,
+            enterAnimationsDone = enterAnimationsDone,
             modifier = modifier,
         )
         SideEffect { metroShown = true }

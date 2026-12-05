@@ -27,6 +27,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -65,7 +66,10 @@ import com.tarang.launcher.data.IconLoader
 import com.tarang.launcher.data.TileArt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 // Windows 8 start screen geometry, sized for a 960×540dp TV: three rows of square "medium" tiles. A
 // "wide" tile is two mediums and the gap between them.
@@ -83,6 +87,12 @@ private val FocusGap = 3.dp
 
 // If a started app has not covered the launcher after this long, bring the tiles back.
 private const val LAUNCH_COVER_TIMEOUT_MS = 8_000L
+
+// The demo's pause between the old page leaving and the new page arriving.
+private const val PAGE_GAP_MS = 40f
+
+// The longest wait for the system to finish showing the launcher before the tiles swing in anyway.
+private const val RETURN_WAIT_MAX_MS = 1_000L
 
 private val LabelStyle = TextStyle(color = Color.White, fontSize = 15.sp)
 
@@ -144,6 +154,7 @@ fun MetroHome(
     onUninstall: (String) -> Unit,
     onOpenSettings: () -> Unit,
     enterDirection: TurnDirection,
+    enterAnimationsDone: StateFlow<Int>?,
     modifier: Modifier = Modifier,
 ) {
     // At home, Back does nothing (as on the glass home).
@@ -161,6 +172,7 @@ fun MetroHome(
                 onUninstall = onUninstall,
                 onOpenSettings = onOpenSettings,
                 enterDirection = enterDirection,
+                enterAnimationsDone = enterAnimationsDone,
             )
         }
     }
@@ -179,6 +191,7 @@ private fun MetroStart(
     onUninstall: (String) -> Unit,
     onOpenSettings: () -> Unit,
     enterDirection: TurnDirection,
+    enterAnimationsDone: StateFlow<Int>?,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -201,6 +214,9 @@ private fun MetroStart(
 
     var awaitingCover by remember { mutableStateOf(false) }
     var returnPending by remember { mutableStateOf(false) }
+    // The enter-animation count when the launcher stopped. A higher count means the system has
+    // finished showing the launcher again.
+    var animationsAtStop by remember { mutableIntStateOf(0) }
 
     // Entry: wait one frame so every visible tile has its place, then swing in.
     LaunchedEffect(Unit) {
@@ -216,11 +232,22 @@ private fun MetroStart(
                     motion?.cancel()
                     awaitingCover = false
                     turnstile.holdHidden(TurnDirection.BACK)
+                    animationsAtStop = enterAnimationsDone?.value ?: 0
                     returnPending = true
                 }
                 Lifecycle.Event.ON_START -> if (returnPending) {
                     returnPending = false
-                    play { withFrameMillis { }; turnstile.playIn(TurnDirection.BACK) }
+                    play {
+                        // As in the demo, the old page goes first: wait until the system has removed
+                        // the app (the launcher's enter animation is complete), then the 40ms gap.
+                        val done = enterAnimationsDone
+                        if (done != null) {
+                            withTimeoutOrNull(RETURN_WAIT_MAX_MS) { done.first { it > animationsAtStop } }
+                        }
+                        delay((PAGE_GAP_MS * timeScale).toLong())
+                        withFrameMillis { }
+                        turnstile.playIn(TurnDirection.BACK)
+                    }
                 }
                 else -> {}
             }
