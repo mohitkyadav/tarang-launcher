@@ -55,8 +55,6 @@ fun AppContextMenu(
     onAppInfo: () -> Unit,
     onUninstall: () -> Unit,
     onHide: (() -> Unit)? = null,
-    // The Metro home has no top bar, so its menu is the way into the launcher settings.
-    onOpenSettings: (() -> Unit)? = null,
 ) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         val titleFocus = remember { FocusRequester() }
@@ -96,9 +94,6 @@ fun AppContextMenu(
                 // App management, available for every app.
                 MenuRow(R.drawable.ic_info, "App info") { onAppInfo(); onDismiss() }
                 MenuRow(R.drawable.ic_delete, "Uninstall") { onUninstall(); onDismiss() }
-                onOpenSettings?.let { open ->
-                    MenuRow(R.drawable.ic_tune, "Launcher settings") { onDismiss(); open() }
-                }
             }
         }
         LaunchedEffect(Unit) { runCatching { titleFocus.requestFocus() } }
