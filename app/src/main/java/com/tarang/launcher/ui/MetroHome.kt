@@ -38,6 +38,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.Stable
+import androidx.compose.foundation.lazy.rememberLazyListState
 import com.tarang.launcher.data.MonoArt
 import com.tarang.launcher.data.MetroTileStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -142,8 +147,30 @@ private val WallpaperDim = Color.Black.copy(alpha = 0.15f)
 // A light shade on each see-through tile, so the white logos read on a bright part of the wallpaper.
 private val SeeThroughTint = Color.Black.copy(alpha = 0.12f)
 
+// The wallpaper is this much wider (and higher) than the screen, for the parallax.
+private const val PARALLAX_EXTRA = 0.06f
+
+/** How far the tiles are scrolled, from 0 (start) to 1 (end). The wallpaper parallax reads it. */
+@Stable
+class MetroParallax {
+    var progress by mutableFloatStateOf(0f)
+}
+
+// The tile in Move mode is the only one at full brightness.
+private val MoveDim = Color.Black.copy(alpha = 0.5f)
+
+private val TitleStyle = TextStyle(color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Light)
+private val HintStyle = TextStyle(color = Color.White.copy(alpha = 0.75f), fontSize = 15.sp)
+
+/** True while a tile is in Move mode: the other tiles are dimmed. */
+private val LocalMoveMode = staticCompositionLocalOf { false }
+
 /** The recorded wallpaper that the see-through tiles show. Null in the solid style. */
 private val LocalBackdrop = staticCompositionLocalOf<GraphicsLayer?> { null }
+
+// The title sits near the top. The tiles are centred in the space under it.
+private val TitleTop = 40.dp
+private val TilesTop = 36.dp
 
 private val LabelStyle = TextStyle(color = Color.White, fontSize = 13.sp)
 
@@ -245,6 +272,7 @@ fun MetroHome(
     onAppInfo: (String) -> Unit,
     onUninstall: (String) -> Unit,
     onResize: (String, TileSize) -> Unit,
+    onMetroOrder: (List<String>) -> Unit,
     settings: LauncherSettings,
     isDark: Boolean,
     weather: WeatherData?,
@@ -261,6 +289,7 @@ fun MetroHome(
     // The wallpaper is recorded once into this layer. In the solid style it is drawn full screen. In
     // the see-through style the screen stays black, and each tile draws its own part of the layer.
     val backdrop = rememberGraphicsLayer()
+    val parallax = remember { MetroParallax() }
     Box(modifier = modifier.fillMaxSize().background(Color.Black)) {
         // The wallpaper stays still: only the tiles swing.
         Box(
@@ -271,12 +300,25 @@ fun MetroHome(
                     if (!seeThrough) drawLayer(backdrop)
                 },
         ) {
-            background()
+            // Parallax: the wallpaper is a little larger than the screen, and it slides by that extra
+            // width over the whole scroll. So it moves more slowly than the tiles (Windows Phone 8.1).
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = 1f + PARALLAX_EXTRA
+                        scaleY = 1f + PARALLAX_EXTRA
+                        translationX = size.width * PARALLAX_EXTRA / 2f * (1f - 2f * parallax.progress)
+                    },
+            ) {
+                background()
+            }
             // A light dark layer, so the tiles stand out from a busy or bright wallpaper.
             Box(modifier = Modifier.fillMaxSize().background(WallpaperDim))
         }
         if (apps.isNotEmpty()) CompositionLocalProvider(
             LocalSeeThrough provides seeThrough,
+            LocalMetroAccent provides Color(settings.metroAccent),
             LocalBackdrop provides if (seeThrough) backdrop else null,
         ) {
             MetroStart(
@@ -289,6 +331,8 @@ fun MetroHome(
                 onAppInfo = onAppInfo,
                 onUninstall = onUninstall,
                 onResize = onResize,
+                onMetroOrder = onMetroOrder,
+                parallax = parallax,
                 settings = settings,
                 isDark = isDark,
                 weather = weather,
@@ -314,6 +358,8 @@ private fun MetroStart(
     onAppInfo: (String) -> Unit,
     onUninstall: (String) -> Unit,
     onResize: (String, TileSize) -> Unit,
+    onMetroOrder: (List<String>) -> Unit,
+    parallax: MetroParallax,
     settings: LauncherSettings,
     isDark: Boolean,
     weather: WeatherData?,
@@ -468,8 +514,20 @@ private fun MetroStart(
     // An app without a chosen size is wide when it is a favourite, otherwise medium.
     fun sizeOf(app: AppInfo): TileSize = settings.metroTileSizes[app.packageName]
         ?: if (app.packageName in favorites) TileSize.WIDE else TileSize.MEDIUM
-    val appColumns = remember(apps, favorites, settings.metroTileSizes) {
-        packColumns(apps.map { Cell.App(it, sizeOf(it)) })
+    // Move mode: [moving] is the tile that moves, and [moveOrder] is the order while it moves. After a
+    // move, [savedOrder] holds the new order until the settings store gives it back.
+    var moving by remember { mutableStateOf<String?>(null) }
+    var moveOrder by remember { mutableStateOf<List<String>>(emptyList()) }
+    var savedOrder by remember { mutableStateOf<List<String>?>(null) }
+    LaunchedEffect(settings.metroOrder) { if (settings.metroOrder == savedOrder) savedOrder = null }
+    val order = if (moving != null) moveOrder else savedOrder ?: settings.metroOrder
+    val orderedApps = remember(apps, order) {
+        // Apps in the saved order first, then the rest in the default order (favourites first).
+        val index = HashMap<String, Int>(order.size).apply { order.forEachIndexed { i, k -> put(k, i) } }
+        apps.sortedBy { index[it.packageName] ?: Int.MAX_VALUE }
+    }
+    val appColumns = remember(orderedApps, favorites, settings.metroTileSizes) {
+        packColumns(orderedApps.map { Cell.App(it, sizeOf(it)) })
     }
     // A live tile without a chosen size: clock, weather and music are wide; the others are medium.
     fun sizeOf(kind: LiveKind): TileSize = settings.metroTileSizes[liveKey(kind)] ?: when (kind) {
@@ -487,8 +545,61 @@ private fun MetroStart(
             }.map { Cell.Live(it, sizeOf(it)) },
         )
     }
-    val firstKey = apps.first().packageName
+    val firstKey = orderedApps.first().packageName
     val firstTile = remember { FocusRequester() }
+    val movingTile = remember { FocusRequester() }
+    val listState = rememberLazyListState()
+
+    fun startMove(app: AppInfo) {
+        moveOrder = orderedApps.map { it.packageName }
+        moving = app.packageName
+    }
+
+    fun stepMove(delta: Int) {
+        val key = moving ?: return
+        val i = moveOrder.indexOf(key)
+        val j = (i + delta).coerceIn(0, moveOrder.lastIndex)
+        if (i != j) moveOrder = moveOrder.toMutableList().apply { add(j, removeAt(i)) }
+    }
+
+    fun finishMove() {
+        savedOrder = moveOrder
+        onMetroOrder(moveOrder)
+        moving = null
+        wakingUp = true // swallow the rest of the key press that ended the move
+    }
+
+    // Keep focus on the moving tile. When it changes column it is a new tile, so focus it again,
+    // and scroll first when its column is off screen.
+    LaunchedEffect(moving, moveOrder) {
+        val key = moving ?: return@LaunchedEffect
+        val column = appColumns.indexOfFirst { col -> col.any { it.cell.key == key } }
+        if (column >= 0 && listState.layoutInfo.visibleItemsInfo.none { it.index == column }) {
+            listState.scrollToItem(column)
+        }
+        withFrameMillis { }
+        runCatching { movingTile.requestFocus() }
+    }
+
+    // The parallax progress, from the scroll position. The columns all have one width, except the
+    // spacer between the groups.
+    val columnPx = with(LocalDensity.current) { ColumnWidth.toPx() }
+    val gapPx = with(LocalDensity.current) { Gap.toPx() }
+    val spacerPx = with(LocalDensity.current) { (GroupGap - Gap * 2).toPx() }
+    val sidePx = with(LocalDensity.current) { SideMargin.toPx() }
+    LaunchedEffect(listState, appColumns.size, liveColumns.size) {
+        val spacer = appColumns.size
+        val count = appColumns.size + 1 + liveColumns.size
+        fun width(i: Int) = if (i == spacer) spacerPx else columnPx
+        val total = sidePx * 2 + gapPx * (count - 1) + (0 until count).sumOf { width(it).toDouble() }.toFloat()
+        snapshotFlow {
+            val first = listState.firstVisibleItemIndex
+            var scrolled = listState.firstVisibleItemScrollOffset.toFloat()
+            for (i in 0 until first) scrolled += width(i) + gapPx
+            val max = total - listState.layoutInfo.viewportSize.width
+            if (max <= 0f) 0f else (scrolled / max).coerceIn(0f, 1f)
+        }.collect { parallax.progress = it }
+    }
     var menuApp by remember { mutableStateOf<AppInfo?>(null) }
     var resizeApp by remember { mutableStateOf<AppInfo?>(null) }
     var resizeLive by remember { mutableStateOf<LiveKind?>(null) }
@@ -505,7 +616,11 @@ private fun MetroStart(
                 size = cell.size,
                 iconLoader = iconLoader,
                 turnstile = turnstile,
-                focusRequester = if (cell.key == firstKey) firstTile else null,
+                focusRequester = when (cell.key) {
+                    moving -> movingTile
+                    firstKey -> firstTile
+                    else -> null
+                },
                 artwork = settings.useAppArtwork && cell.key in settings.artworkApps,
                 playing = nowPlaying?.takeIf { it.packageName == cell.key },
                 flip = flip,
@@ -580,6 +695,19 @@ private fun MetroStart(
                         if (e.type == KeyEventType.KeyUp) wakingUp = false
                         true
                     }
+                    // Move mode: the arrows move the tile one place earlier or later; OK or Back ends it.
+                    moving != null -> {
+                        if (e.type == KeyEventType.KeyDown) {
+                            interaction++ // restarts the Frame Art idle timer
+                            when (e.key) {
+                                Key.DirectionLeft, Key.DirectionUp -> stepMove(-1)
+                                Key.DirectionRight, Key.DirectionDown -> stepMove(1)
+                                Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.Back, Key.Escape -> finishMove()
+                                else -> {}
+                            }
+                        }
+                        true
+                    }
                     else -> {
                         if (e.type == KeyEventType.KeyDown) interaction++ // restarts the Frame Art idle timer
                         // Ignore keys while the tiles move or wait hidden (the demo's "busy").
@@ -588,9 +716,33 @@ private fun MetroStart(
                 }
             },
     ) {
-        CompositionLocalProvider(LocalBringIntoViewSpec provides bringIntoView) {
+        // The "Start" title, as on the Windows 8 start screen. It swings out and in with the tiles.
+        val titleSlot = remember { TurnstileSlot("title") }
+        DisposableEffect(titleSlot) {
+            turnstile.attach(titleSlot)
+            onDispose { turnstile.release(titleSlot) }
+        }
+        BasicText(
+            text = "Start",
+            style = TitleStyle,
+            modifier = Modifier
+                .padding(start = SideMargin, top = TitleTop)
+                .turnstileTile(turnstile, titleSlot),
+        )
+        if (moving != null) {
+            BasicText(
+                text = "Move the tile with the arrows. Press OK when it is in place.",
+                style = HintStyle,
+                modifier = Modifier.align(Alignment.BottomStart).padding(start = SideMargin, bottom = 40.dp),
+            )
+        }
+        CompositionLocalProvider(
+            LocalBringIntoViewSpec provides bringIntoView,
+            LocalMoveMode provides (moving != null),
+        ) {
             LazyRow(
-                modifier = Modifier.fillMaxSize(),
+                state = listState,
+                modifier = Modifier.fillMaxSize().padding(top = TilesTop),
                 contentPadding = PaddingValues(horizontal = SideMargin),
                 horizontalArrangement = Arrangement.spacedBy(Gap),
                 verticalAlignment = Alignment.CenterVertically,
@@ -640,6 +792,7 @@ private fun MetroStart(
             onUninstall = { onUninstall(app.packageName) },
             onHide = { onHideApp(app.packageName) },
             onResize = { menuApp = null; resizeApp = app },
+            onMoveTile = { menuApp = null; startMove(app) },
         )
     }
 
@@ -737,7 +890,8 @@ private fun MetroTileFrame(
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .onFocusChanged { focused = it.isFocused },
         shape = ClickableSurfaceDefaults.shape(RectangleShape),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = focusScale(tileSize)),
+        // Pressed: the tile sinks in a little before it swings away (the Windows Phone press).
+        scale = ClickableSurfaceDefaults.scale(focusedScale = focusScale(tileSize), pressedScale = PRESSED_SCALE),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = Color.Black,
             focusedContainerColor = Color.Black,
@@ -746,6 +900,7 @@ private fun MetroTileFrame(
     ) {
         // The frame is drawn inside the Surface, so it grows with the focused tile.
         val backdrop = LocalBackdrop.current
+        val moveMode = LocalMoveMode.current
         // The tile's place on screen. A scroll changes it, and the tile then draws its new part of the
         // wallpaper, so the wallpaper stays still while the tiles move over it.
         var origin by remember { mutableStateOf(Offset.Zero) }
@@ -768,6 +923,7 @@ private fun MetroTileFrame(
                 )
                 .drawWithContent {
                     drawContent()
+                    if (moveMode && !focused) drawRect(MoveDim)
                     if (focused) drawFocusFrame()
                 },
         ) {
@@ -847,6 +1003,8 @@ private fun BoxScope.MonoLabel(text: String) {
 }
 
 private val MonoNameStyle = TextStyle(color = Color.White, fontWeight = FontWeight.Light)
+
+private const val PRESSED_SCALE = 0.94f
 
 /** The focused scale that makes the long side of a tile [FocusGrow] longer. */
 private fun focusScale(size: TileSize): Float = 1f + FocusGrow / span(maxOf(size.w, size.h))
@@ -986,6 +1144,7 @@ private fun AppFace(app: AppInfo, size: TileSize, iconLoader: IconLoader) {
         MonoFace(app, size, iconLoader)
         return
     }
+    val accent = LocalMetroAccent.current
     val art: TileArt? by produceState<TileArt?>(initialValue = null, app.packageName) {
         value = iconLoader.loadTile(app)
     }
@@ -997,7 +1156,7 @@ private fun AppFace(app: AppInfo, size: TileSize, iconLoader: IconLoader) {
                 // A 16:9 banner is too small to read in a small tile. Show the app icon on the
                 // banner's edge colour, as the Windows 8.1 small tiles show an icon only.
                 val edge = remember(a) {
-                    runCatching { Color(a.image.asAndroidBitmap().getPixel(0, 0)) }.getOrDefault(MetroAccent)
+                    runCatching { Color(a.image.asAndroidBitmap().getPixel(0, 0)) }.getOrDefault(accent)
                 }
                 val icon: ImageBitmap? by produceState<ImageBitmap?>(initialValue = null, app.packageName) {
                     value = iconLoader.loadIcon(app)
@@ -1022,7 +1181,7 @@ private fun AppFace(app: AppInfo, size: TileSize, iconLoader: IconLoader) {
                 // Banners are 16:9. In a square tile, centre the banner on its own edge colour, so it
                 // reads as one branded tile.
                 val edge = remember(a) {
-                    runCatching { Color(a.image.asAndroidBitmap().getPixel(0, 0)) }.getOrDefault(MetroAccent)
+                    runCatching { Color(a.image.asAndroidBitmap().getPixel(0, 0)) }.getOrDefault(accent)
                 }
                 Box(modifier = Modifier.fillMaxSize().background(edge), contentAlignment = Alignment.Center) {
                     Image(
@@ -1035,7 +1194,7 @@ private fun AppFace(app: AppInfo, size: TileSize, iconLoader: IconLoader) {
             }
         }
 
-        is TileArt.Fallback -> Box(modifier = Modifier.fillMaxSize().background(MetroAccent)) {
+        is TileArt.Fallback -> Box(modifier = Modifier.fillMaxSize().background(accent)) {
             a.icon?.let {
                 Image(
                     bitmap = it,
@@ -1052,6 +1211,6 @@ private fun AppFace(app: AppInfo, size: TileSize, iconLoader: IconLoader) {
             )
         }
 
-        null -> Box(modifier = Modifier.fillMaxSize().background(MetroAccent))
+        null -> Box(modifier = Modifier.fillMaxSize().background(accent))
     }
 }

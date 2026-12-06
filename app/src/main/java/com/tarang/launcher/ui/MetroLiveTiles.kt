@@ -58,7 +58,10 @@ internal val LocalSeeThrough = staticCompositionLocalOf { false }
 
 /** The fill of a tile with no picture: the accent colour, or nothing when the wallpaper shows through. */
 @Composable
-internal fun tileFill(): Color = if (LocalSeeThrough.current) Color.Transparent else MetroAccent
+internal fun tileFill(): Color = if (LocalSeeThrough.current) Color.Transparent else LocalMetroAccent.current
+
+/** The tile colour the user chose (Settings > Tile colour). */
+internal val LocalMetroAccent = staticCompositionLocalOf { MetroAccent }
 
 // A live tile flips about every 8 seconds. Each tile starts at a different time, so they do not flip
 // together. Half a flip is 220ms out (ease-in), then 280ms in (ease-out).
@@ -202,7 +205,6 @@ internal fun ClockTile(size: TileSize, flip: Boolean, paused: () -> Boolean) {
                     BasicText(if (front) "$d $mo" else mo, style = style(20))
                 }
             }
-            if (size != TileSize.SMALL) TileLabel("clock")
         }
     }
 }
@@ -267,7 +269,6 @@ internal fun WeatherTile(weather: WeatherData, city: String?, size: TileSize, fl
                     }
                 }
             }
-            if (size != TileSize.SMALL) TileLabel("weather")
         }
     }
 }

@@ -137,6 +137,7 @@ fun SettingsScreen(
     onHomeStyle: (HomeStyle) -> Unit,
     onMetroTileFlip: (Boolean) -> Unit,
     onMetroTileStyle: (com.tarang.launcher.data.MetroTileStyle) -> Unit,
+    onMetroAccent: (Int) -> Unit,
     hiddenApps: List<AppInfo>,
     onUnhideApp: (String) -> Unit,
     onFrameSource: (FrameSource) -> Unit,
@@ -268,6 +269,7 @@ fun SettingsScreen(
                         onHomeStyle = onHomeStyle,
                         onMetroTileFlip = onMetroTileFlip,
                         onMetroTileStyle = onMetroTileStyle,
+                        onMetroAccent = onMetroAccent,
                         onUseFrameArtWallpaper = onUseFrameArtWallpaper,
                         nowPlaying = settings.nowPlaying,
                         onNowPlaying = onNowPlaying,
@@ -426,6 +428,7 @@ private fun AppearancePane(
     onHomeStyle: (HomeStyle) -> Unit,
     onMetroTileFlip: (Boolean) -> Unit,
     onMetroTileStyle: (com.tarang.launcher.data.MetroTileStyle) -> Unit,
+    onMetroAccent: (Int) -> Unit,
     onUseFrameArtWallpaper: (Boolean) -> Unit,
     nowPlaying: Boolean,
     onNowPlaying: (Boolean) -> Unit,
@@ -469,6 +472,17 @@ private fun AppearancePane(
                 color = LocalLauncherColors.current.textDim,
                 fontSize = 13.sp,
             )
+            if (settings.metroTileStyle == com.tarang.launcher.data.MetroTileStyle.SOLID) {
+                SectionLabel("Tile colour")
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    for ((name, argb) in MetroAccentColors) {
+                        ColorChip(name, Color(argb), settings.metroAccent == argb) { onMetroAccent(argb) }
+                    }
+                }
+            }
             SectionLabel("Live tile flips")
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 ToggleChip("On", settings.metroTileFlip) { onMetroTileFlip(true) }
@@ -1605,6 +1619,58 @@ private fun BoxScope.SelectedBadge() {
         contentAlignment = Alignment.Center,
     ) {
         Text("✓", color = colors.onHighlight, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+/** The Windows Phone 8.1 accent colours for the Metro tiles. */
+private val MetroAccentColors: List<Pair<String, Int>> = listOf(
+    "Cobalt" to 0xFF0050EF.toInt(),
+    "Cyan" to 0xFF1BA1E2.toInt(),
+    "Teal" to 0xFF00ABA9.toInt(),
+    "Emerald" to 0xFF008A00.toInt(),
+    "Lime" to 0xFF60A917.toInt(),
+    "Amber" to 0xFFF0A30A.toInt(),
+    "Mango" to 0xFFFA6800.toInt(),
+    "Red" to 0xFFE51400.toInt(),
+    "Crimson" to 0xFFA20025.toInt(),
+    "Magenta" to 0xFFD80073.toInt(),
+    "Violet" to 0xFFAA00FF.toInt(),
+    "Steel" to 0xFF647687.toInt(),
+)
+
+/** A [ToggleChip] with a colour swatch before its name. */
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun ColorChip(label: String, color: Color, active: Boolean, onClick: () -> Unit) {
+    val colors = LocalLauncherColors.current
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(percent = 50)
+    val selectedOutline = if (active && !focused) Modifier.border(2.dp, colors.highlight, shape) else Modifier
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.onFocusChanged { focused = it.isFocused }.then(selectedOutline),
+        shape = ClickableSurfaceDefaults.shape(shape),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = colors.chip,
+            focusedContainerColor = colors.highlight,
+        ),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(start = 14.dp, end = 22.dp, top = 10.dp, bottom = 10.dp),
+        ) {
+            Box(modifier = Modifier.size(18.dp).background(color, RoundedCornerShape(percent = 50)))
+            Text(
+                text = label,
+                color = if (focused) colors.onHighlight else colors.text,
+                fontSize = 15.sp,
+                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
     }
 }
 

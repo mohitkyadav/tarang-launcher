@@ -90,6 +90,10 @@ data class LauncherSettings(
     /** Metro live tiles (clock, weather, music, photos) flip now and then to show more. */
     val metroTileFlip: Boolean = true,
     val metroTileStyle: MetroTileStyle = MetroTileStyle.SOLID,
+    /** The Metro app tile order the user set with Move (package names). Apps not here follow. */
+    val metroOrder: List<String> = emptyList(),
+    /** The colour of the Metro live tiles and the tiles without a banner, in the Solid style (ARGB). */
+    val metroAccent: Int = 0xFF0050EF.toInt(),
     /** The size the user chose for each Metro app tile, by package. Apps not here use the default size. */
     val metroTileSizes: Map<String, TileSize> = emptyMap(),
     val wallpaperId: Int = 0,
@@ -166,6 +170,8 @@ class SettingsStore(context: Context) {
         LauncherSettings(
             homeStyle = runCatching { HomeStyle.valueOf(p[HOME_STYLE] ?: "GLASS") }.getOrDefault(HomeStyle.GLASS),
             metroTileFlip = p[METRO_TILE_FLIP] ?: true,
+            metroOrder = p[METRO_ORDER]?.split(',')?.filter { it.isNotBlank() } ?: emptyList(),
+            metroAccent = p[METRO_ACCENT] ?: 0xFF0050EF.toInt(),
             metroTileStyle = runCatching { MetroTileStyle.valueOf(p[METRO_TILE_STYLE] ?: "") }
                 .getOrDefault(MetroTileStyle.SOLID),
             metroTileSizes = parseTileSizes(p[METRO_TILE_SIZES]),
@@ -292,6 +298,8 @@ class SettingsStore(context: Context) {
     suspend fun setHomeStyle(style: HomeStyle) = dataStore.edit { it[HOME_STYLE] = style.name }
     suspend fun setMetroTileFlip(value: Boolean) = dataStore.edit { it[METRO_TILE_FLIP] = value }
     suspend fun setMetroTileStyle(value: MetroTileStyle) = dataStore.edit { it[METRO_TILE_STYLE] = value.name }
+    suspend fun setMetroOrder(value: List<String>) = dataStore.edit { it[METRO_ORDER] = value.joinToString(",") }
+    suspend fun setMetroAccent(value: Int) = dataStore.edit { it[METRO_ACCENT] = value }
 
     /** Saves the size of one Metro app tile. */
     suspend fun setMetroTileSize(packageName: String, size: TileSize) = dataStore.edit { p ->
@@ -341,6 +349,8 @@ class SettingsStore(context: Context) {
         val HOME_STYLE = stringPreferencesKey("home_style")
         val METRO_TILE_FLIP = booleanPreferencesKey("metro_tile_flip")
         val METRO_TILE_STYLE = stringPreferencesKey("metro_tile_style")
+        val METRO_ORDER = stringPreferencesKey("metro_order")
+        val METRO_ACCENT = intPreferencesKey("metro_accent")
         val METRO_TILE_SIZES = stringSetPreferencesKey("metro_tile_sizes")
     }
 }

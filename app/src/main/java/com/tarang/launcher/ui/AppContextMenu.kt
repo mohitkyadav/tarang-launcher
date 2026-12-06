@@ -57,6 +57,8 @@ fun AppContextMenu(
     onHide: (() -> Unit)? = null,
     // The Metro home: opens the tile size menu.
     onResize: (() -> Unit)? = null,
+    // The Metro home: moves this tile in the tile order (for every app, not only favourites).
+    onMoveTile: (() -> Unit)? = null,
 ) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         val titleFocus = remember { FocusRequester() }
@@ -93,6 +95,7 @@ fun AppContextMenu(
                         MenuRow(R.drawable.ic_visibility_off, "Hide app") { hide(); onDismiss() }
                     }
                 }
+                onMoveTile?.let { move -> MenuRow(R.drawable.ic_swap_horiz, "Move") { move() } }
                 onResize?.let { resize -> MenuRow(R.drawable.ic_resize, "Resize") { resize() } }
                 // App management, available for every app.
                 MenuRow(R.drawable.ic_info, "App info") { onAppInfo(); onDismiss() }
