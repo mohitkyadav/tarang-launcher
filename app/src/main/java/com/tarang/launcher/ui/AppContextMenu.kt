@@ -86,6 +86,10 @@ fun AppContextMenu(
                         .padding(start = 8.dp, bottom = 10.dp),
                 )
 
+                // Metro: the tile actions come first, away from Hide app, so a press too many cannot
+                // hide the app.
+                onMoveTile?.let { move -> MenuRow(R.drawable.ic_swap_horiz, "Move") { move() } }
+                onResize?.let { resize -> MenuRow(R.drawable.ic_resize, "Resize") { resize() } }
                 if (isFavorite) {
                     MenuRow(R.drawable.ic_star, "Remove from favorites") { onToggleFavorite(); onDismiss() }
                     onMove?.let { move -> MenuRow(R.drawable.ic_swap_horiz, "Move") { move() } }
@@ -95,8 +99,6 @@ fun AppContextMenu(
                         MenuRow(R.drawable.ic_visibility_off, "Hide app") { hide(); onDismiss() }
                     }
                 }
-                onMoveTile?.let { move -> MenuRow(R.drawable.ic_swap_horiz, "Move") { move() } }
-                onResize?.let { resize -> MenuRow(R.drawable.ic_resize, "Resize") { resize() } }
                 // App management, available for every app.
                 MenuRow(R.drawable.ic_info, "App info") { onAppInfo(); onDismiss() }
                 MenuRow(R.drawable.ic_delete, "Uninstall") { onUninstall(); onDismiss() }
