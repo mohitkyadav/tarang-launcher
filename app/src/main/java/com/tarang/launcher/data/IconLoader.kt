@@ -50,6 +50,7 @@ sealed interface TileArt {
 class IconLoader(context: Context) {
 
     private val pm: PackageManager = context.applicationContext.packageManager
+    private val appContext: Context = context.applicationContext
     // Bounded by bytes so a TV with hundreds of apps can't grow it without limit (sizes in KB).
     private val tileCache = object : LruCache<String, TileArt>(TILE_CACHE_KB) {
         override fun sizeOf(key: String, value: TileArt): Int {
@@ -98,13 +99,27 @@ class IconLoader(context: Context) {
     suspend fun loadMono(app: AppInfo): MonoArt {
         monoCache.get(app.packageName)?.let { return it }
         return withContext(Dispatchers.IO) {
-            val art = MonoArt(
+            val art = monoOverride(app.packageName) ?: MonoArt(
                 wordmark = runCatching { resolveBanner(app)?.let { MonoLogo.fromBanner(it, BANNER_W, BANNER_H) } }.getOrNull(),
                 glyph = runCatching { resolveIcon(app)?.let { MonoLogo.fromIcon(it, MONO_GLYPH_PX) } }.getOrNull(),
             )
             monoCache.put(app.packageName, art)
             art
         }
+    }
+
+    /**
+     * Apps whose banner and icon make no clean white logo. Settings uses the launcher's own gear.
+     * Apple TV shows its name in thin text (no logo).
+     */
+    private fun monoOverride(pkg: String): MonoArt? = when (pkg) {
+        "com.android.tv.settings", "com.google.tv.settings.chromecast" -> MonoArt(
+            wordmark = null,
+            glyph = androidx.core.content.ContextCompat.getDrawable(appContext, com.tarang.launcher.R.drawable.ic_settings)
+                ?.let { MonoLogo.fromShape(it, MONO_GLYPH_PX) },
+        )
+        "com.apple.atve.androidtv.appletv" -> MonoArt(wordmark = null, glyph = null)
+        else -> null
     }
 
     /** Brand color drawn from the app's icon, used for the ambient wallpaper tint. */

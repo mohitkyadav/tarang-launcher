@@ -74,6 +74,11 @@ internal object MonoLogo {
     fun fromIcon(icon: Drawable, size: Int): ImageBitmap? {
         if (icon !is AdaptiveIconDrawable) return null
         val layer = (if (Build.VERSION.SDK_INT >= 33) icon.monochrome else null) ?: icon.foreground ?: return null
+        return fromShape(layer, size)
+    }
+
+    /** The shape of any drawable (its alpha) in white, cropped. */
+    fun fromShape(layer: Drawable, size: Int): ImageBitmap? {
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         layer.setBounds(0, 0, size, size)
         layer.draw(Canvas(bmp))
