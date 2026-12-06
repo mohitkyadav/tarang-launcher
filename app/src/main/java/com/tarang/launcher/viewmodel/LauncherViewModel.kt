@@ -187,6 +187,8 @@ class LauncherViewModel(
     fun setMetroTileFlip(value: Boolean) = viewModelScope.launch { settingsStore.setMetroTileFlip(value) }.let {}
     fun setMetroOrder(value: List<String>) = viewModelScope.launch { settingsStore.setMetroOrder(value) }.let {}
     fun setMetroAccent(value: Int) = viewModelScope.launch { settingsStore.setMetroAccent(value) }.let {}
+    fun setMetroTurnstilePercent(value: Int) =
+        viewModelScope.launch { settingsStore.setMetroTurnstilePercent(value) }.let {}
     fun setMetroTileStyle(value: com.tarang.launcher.data.MetroTileStyle) =
         viewModelScope.launch { settingsStore.setMetroTileStyle(value) }.let {}
     fun setMetroTileSize(packageName: String, size: com.tarang.launcher.data.TileSize) =

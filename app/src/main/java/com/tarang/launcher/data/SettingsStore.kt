@@ -94,6 +94,8 @@ data class LauncherSettings(
     val metroOrder: List<String> = emptyList(),
     /** The colour of the Metro live tiles and the tiles without a banner, in the Solid style (ARGB). */
     val metroAccent: Int = 0xFF0050EF.toInt(),
+    /** The turnstile duration in percent of the reference demo (100 = the demo; 50 = twice as fast). */
+    val metroTurnstilePercent: Int = 100,
     /** The size the user chose for each Metro app tile, by package. Apps not here use the default size. */
     val metroTileSizes: Map<String, TileSize> = emptyMap(),
     val wallpaperId: Int = 0,
@@ -172,6 +174,7 @@ class SettingsStore(context: Context) {
             metroTileFlip = p[METRO_TILE_FLIP] ?: true,
             metroOrder = p[METRO_ORDER]?.split(',')?.filter { it.isNotBlank() } ?: emptyList(),
             metroAccent = p[METRO_ACCENT] ?: 0xFF0050EF.toInt(),
+            metroTurnstilePercent = p[METRO_TURNSTILE_PERCENT] ?: 100,
             metroTileStyle = runCatching { MetroTileStyle.valueOf(p[METRO_TILE_STYLE] ?: "") }
                 .getOrDefault(MetroTileStyle.SOLID),
             metroTileSizes = parseTileSizes(p[METRO_TILE_SIZES]),
@@ -300,6 +303,7 @@ class SettingsStore(context: Context) {
     suspend fun setMetroTileStyle(value: MetroTileStyle) = dataStore.edit { it[METRO_TILE_STYLE] = value.name }
     suspend fun setMetroOrder(value: List<String>) = dataStore.edit { it[METRO_ORDER] = value.joinToString(",") }
     suspend fun setMetroAccent(value: Int) = dataStore.edit { it[METRO_ACCENT] = value }
+    suspend fun setMetroTurnstilePercent(value: Int) = dataStore.edit { it[METRO_TURNSTILE_PERCENT] = value }
 
     /** Saves the size of one Metro app tile. */
     suspend fun setMetroTileSize(packageName: String, size: TileSize) = dataStore.edit { p ->
@@ -351,6 +355,7 @@ class SettingsStore(context: Context) {
         val METRO_TILE_STYLE = stringPreferencesKey("metro_tile_style")
         val METRO_ORDER = stringPreferencesKey("metro_order")
         val METRO_ACCENT = intPreferencesKey("metro_accent")
+        val METRO_TURNSTILE_PERCENT = intPreferencesKey("metro_turnstile_percent")
         val METRO_TILE_SIZES = stringSetPreferencesKey("metro_tile_sizes")
     }
 }

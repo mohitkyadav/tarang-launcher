@@ -138,6 +138,7 @@ fun SettingsScreen(
     onMetroTileFlip: (Boolean) -> Unit,
     onMetroTileStyle: (com.tarang.launcher.data.MetroTileStyle) -> Unit,
     onMetroAccent: (Int) -> Unit,
+    onMetroTurnstilePercent: (Int) -> Unit,
     hiddenApps: List<AppInfo>,
     onUnhideApp: (String) -> Unit,
     onFrameSource: (FrameSource) -> Unit,
@@ -270,6 +271,7 @@ fun SettingsScreen(
                         onMetroTileFlip = onMetroTileFlip,
                         onMetroTileStyle = onMetroTileStyle,
                         onMetroAccent = onMetroAccent,
+                        onMetroTurnstilePercent = onMetroTurnstilePercent,
                         onUseFrameArtWallpaper = onUseFrameArtWallpaper,
                         nowPlaying = settings.nowPlaying,
                         onNowPlaying = onNowPlaying,
@@ -429,6 +431,7 @@ private fun AppearancePane(
     onMetroTileFlip: (Boolean) -> Unit,
     onMetroTileStyle: (com.tarang.launcher.data.MetroTileStyle) -> Unit,
     onMetroAccent: (Int) -> Unit,
+    onMetroTurnstilePercent: (Int) -> Unit,
     onUseFrameArtWallpaper: (Boolean) -> Unit,
     nowPlaying: Boolean,
     onNowPlaying: (Boolean) -> Unit,
@@ -483,6 +486,23 @@ private fun AppearancePane(
                     }
                 }
             }
+            SectionLabel("Turnstile speed")
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                for (pct in listOf(50, 65, 80, 100, 125, 150, 200)) {
+                    ToggleChip("${pct / 100f}×".replace(".0×", "×"), settings.metroTurnstilePercent == pct) {
+                        onMetroTurnstilePercent(pct)
+                    }
+                }
+            }
+            Text(
+                "The length of the tile swing when you open an app or come back. 1× is the reference " +
+                    "animation. A smaller number is faster.",
+                color = LocalLauncherColors.current.textDim,
+                fontSize = 13.sp,
+            )
             SectionLabel("Live tile flips")
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 ToggleChip("On", settings.metroTileFlip) { onMetroTileFlip(true) }

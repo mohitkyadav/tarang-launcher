@@ -66,11 +66,14 @@ class TurnstileSlot(val key: String) {
  * Drives the turnstile for a set of tiles. The tiles read the state only at draw time (see
  * [turnstileTile]), so an animation frame redraws the tiles and recomposes nothing.
  *
- * [timeScale] is the system animator duration scale (1 = normal). With 0, the caller must skip the
+ * [timeScale] is the duration scale (1 = normal; the system animator scale times the user's speed
+ * setting). With 0, the caller must skip the
  * animation.
  */
 @Stable
-class Turnstile(private val timeScale: Float = 1f) {
+class Turnstile(timeScale: Float = 1f) {
+    /** The duration scale. A change applies to the next animation. */
+    var timeScale: Float = timeScale
     private val slots = HashMap<String, TurnstileSlot>()
 
     private var phase by mutableStateOf<Phase?>(null)

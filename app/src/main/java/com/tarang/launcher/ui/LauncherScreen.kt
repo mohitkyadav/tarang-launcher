@@ -648,6 +648,7 @@ fun LauncherScreen(
                     onMetroTileFlip = viewModel::setMetroTileFlip,
                     onMetroTileStyle = viewModel::setMetroTileStyle,
                     onMetroAccent = viewModel::setMetroAccent,
+                    onMetroTurnstilePercent = viewModel::setMetroTurnstilePercent,
                     hiddenApps = uiState.allApps.filter { it.packageName in settings.hiddenApps },
                     onUnhideApp = { viewModel.setAppHidden(it, false) },
                     onFrameSource = viewModel::setFrameSource,

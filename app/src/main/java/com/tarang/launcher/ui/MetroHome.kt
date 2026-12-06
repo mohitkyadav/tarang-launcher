@@ -38,6 +38,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.mutableFloatStateOf
@@ -127,11 +128,9 @@ private val SideMargin = 80.dp
 private val GroupGap = 48.dp
 
 // The focus frame sits inside the tile edge: a white band between two thin dark lines, so it shows on
-// a white tile and on a dark one. The focused tile also grows by FocusGrow on its long side (half on
-// each side). That stays inside the 5dp gap, so the tile never touches its neighbour.
+// a white tile and on a dark one. The focused tile does not grow: the frame alone shows the focus.
 private val FocusOutline = 3.dp
 private val FocusShadow = 1.dp
-private val FocusGrow = 4.dp
 
 // If a started app has not covered the launcher after this long, bring the tiles back.
 private const val LAUNCH_COVER_TIMEOUT_MS = 8_000L
@@ -373,13 +372,17 @@ private fun MetroStart(
     val scope = rememberCoroutineScope()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
 
-    // Follow the system animator scale: 0 turns the animation off; other values stretch it.
-    val timeScale = remember(context) {
+    // Follow the system animator scale: 0 turns the animation off; other values stretch it. The
+    // Turnstile speed setting then stretches or shortens it more.
+    val systemScale = remember(context) {
         Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
     }
-    val animate = timeScale > 0f
+    val timeScale = systemScale * settings.metroTurnstilePercent / 100f
+    val animate = systemScale > 0f
     // Hide the tiles before the first frame, so the entry animation starts from nothing.
     val turnstile = remember { Turnstile(timeScale).apply { if (animate) holdHidden(enterDirection) } }
+    // A new speed applies to the next animation.
+    SideEffect { turnstile.timeScale = timeScale }
 
     // One job at a time drives the tiles, so a return can never overlap a launch.
     var motion by remember { mutableStateOf<Job?>(null) }
@@ -891,7 +894,7 @@ private fun MetroTileFrame(
             .onFocusChanged { focused = it.isFocused },
         shape = ClickableSurfaceDefaults.shape(RectangleShape),
         // Pressed: the tile sinks in a little before it swings away (the Windows Phone press).
-        scale = ClickableSurfaceDefaults.scale(focusedScale = focusScale(tileSize), pressedScale = PRESSED_SCALE),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f, pressedScale = PRESSED_SCALE),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = Color.Black,
             focusedContainerColor = Color.Black,
@@ -1006,8 +1009,6 @@ private val MonoNameStyle = TextStyle(color = Color.White, fontWeight = FontWeig
 
 private const val PRESSED_SCALE = 0.94f
 
-/** The focused scale that makes the long side of a tile [FocusGrow] longer. */
-private fun focusScale(size: TileSize): Float = 1f + FocusGrow / span(maxOf(size.w, size.h))
 
 /** Draws the focus frame on the inside edge: a dark line, a white band, then a dark line. */
 private fun ContentDrawScope.drawFocusFrame() {
