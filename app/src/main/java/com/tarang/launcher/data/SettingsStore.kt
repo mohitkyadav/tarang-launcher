@@ -44,6 +44,31 @@ enum class FrameClockSize { SMALL, MEDIUM, LARGE }
 enum class WeatherUnit { CELSIUS, FAHRENHEIT }
 
 /**
+ * The look of the home screen.
+ * - [GLASS]: the tvOS-style home (wallpaper, frosted dock, top bar, Frame Art).
+ * - [METRO]: a flat tile start screen. It shows only app tiles over the still wallpaper and opens an
+ *   app with the turnstile animation. It composes no top bar, weather, or Frame Art.
+ */
+enum class HomeStyle { GLASS, METRO }
+
+/**
+ * A Metro tile size, in small-tile units (the Windows 8.1 sizes). A column of the start screen is 4
+ * units wide and 6 units high.
+ */
+/**
+ * How the Metro tiles show the wallpaper. SOLID: coloured tiles over the wallpaper. SEE_THROUGH: the
+ * screen is black, and each tile shows its part of the wallpaper with a white logo (Windows Phone 8.1).
+ */
+enum class MetroTileStyle { SOLID, SEE_THROUGH }
+
+enum class TileSize(val w: Int, val h: Int) {
+    SMALL(1, 1),
+    MEDIUM(2, 2),
+    WIDE(4, 2),
+    LARGE(4, 4),
+}
+
+/**
  * The transition "personality" used for the four big moves (enter/exit Frame Art, launch/return an
  * app). An experiment switch so the different motion languages can be A/B'd live on-device.
  *
@@ -60,6 +85,19 @@ val FRAME_AUTOSTART_TIMEOUTS = listOf(0, 60, 120, 300, 600, 1800)
 
 /** User-tunable launcher look (set from the in-app settings panel). */
 data class LauncherSettings(
+    /** The look of the home screen. */
+    val homeStyle: HomeStyle = HomeStyle.GLASS,
+    /** Metro live tiles (clock, weather, music, photos) flip now and then to show more. */
+    val metroTileFlip: Boolean = true,
+    val metroTileStyle: MetroTileStyle = MetroTileStyle.SOLID,
+    /** The Metro app tile order the user set with Move (package names). Apps not here follow. */
+    val metroOrder: List<String> = emptyList(),
+    /** The colour of the Metro live tiles and the tiles without a banner, in the Solid style (ARGB). */
+    val metroAccent: Int = 0xFF0050EF.toInt(),
+    /** The turnstile duration in percent of the reference demo (100 = the demo; 50 = twice as fast). */
+    val metroTurnstilePercent: Int = 100,
+    /** The size the user chose for each Metro app tile, by package. Apps not here use the default size. */
+    val metroTileSizes: Map<String, TileSize> = emptyMap(),
     val wallpaperId: Int = 0,
     /** Frosted-glass blur behind the top bar and dock. Off = a flat tint (no backdrop capture/blur).
      *  Defaults off: it's the single biggest GPU cost on weak TVs, so opt in rather than out. */
@@ -132,6 +170,14 @@ class SettingsStore(context: Context) {
 
     val settings: Flow<LauncherSettings> = dataStore.data.map { p ->
         LauncherSettings(
+            homeStyle = runCatching { HomeStyle.valueOf(p[HOME_STYLE] ?: "GLASS") }.getOrDefault(HomeStyle.GLASS),
+            metroTileFlip = p[METRO_TILE_FLIP] ?: true,
+            metroOrder = p[METRO_ORDER]?.split(',')?.filter { it.isNotBlank() } ?: emptyList(),
+            metroAccent = p[METRO_ACCENT] ?: 0xFF0050EF.toInt(),
+            metroTurnstilePercent = p[METRO_TURNSTILE_PERCENT] ?: 100,
+            metroTileStyle = runCatching { MetroTileStyle.valueOf(p[METRO_TILE_STYLE] ?: "") }
+                .getOrDefault(MetroTileStyle.SOLID),
+            metroTileSizes = parseTileSizes(p[METRO_TILE_SIZES]),
             wallpaperId = p[WALLPAPER_ID] ?: 0,
             glassBlur = p[GLASS_BLUR] ?: false,
             columns = (p[COLUMNS] ?: DEFAULT_COLUMNS).coerceIn(MIN_COLUMNS, MAX_COLUMNS),
@@ -252,6 +298,25 @@ class SettingsStore(context: Context) {
     suspend fun setFrameNightDim(value: Boolean) = dataStore.edit { it[FRAME_NIGHT_DIM] = value }
     suspend fun setNowPlaying(value: Boolean) = dataStore.edit { it[NOW_PLAYING] = value }
     suspend fun setNavSounds(value: Boolean) = dataStore.edit { it[NAV_SOUNDS] = value }
+    suspend fun setHomeStyle(style: HomeStyle) = dataStore.edit { it[HOME_STYLE] = style.name }
+    suspend fun setMetroTileFlip(value: Boolean) = dataStore.edit { it[METRO_TILE_FLIP] = value }
+    suspend fun setMetroTileStyle(value: MetroTileStyle) = dataStore.edit { it[METRO_TILE_STYLE] = value.name }
+    suspend fun setMetroOrder(value: List<String>) = dataStore.edit { it[METRO_ORDER] = value.joinToString(",") }
+    suspend fun setMetroAccent(value: Int) = dataStore.edit { it[METRO_ACCENT] = value }
+    suspend fun setMetroTurnstilePercent(value: Int) = dataStore.edit { it[METRO_TURNSTILE_PERCENT] = value }
+
+    /** Saves the size of one Metro app tile. */
+    suspend fun setMetroTileSize(packageName: String, size: TileSize) = dataStore.edit { p ->
+        val others = (p[METRO_TILE_SIZES] ?: emptySet()).filterNot { it.substringBefore('=') == packageName }
+        p[METRO_TILE_SIZES] = others.toSet() + "$packageName=${size.name}"
+    }
+
+    /** Reads the "package=SIZE" entries; an entry that does not parse is ignored. */
+    private fun parseTileSizes(entries: Set<String>?): Map<String, TileSize> =
+        entries.orEmpty().mapNotNull { e ->
+            val size = runCatching { TileSize.valueOf(e.substringAfter('=')) }.getOrNull()
+            if (size == null || !e.contains('=')) null else e.substringBefore('=') to size
+        }.toMap()
 
     private companion object {
         val WALLPAPER_ID = intPreferencesKey("wallpaper_id")
@@ -285,5 +350,12 @@ class SettingsStore(context: Context) {
         val FRAME_NIGHT_DIM = booleanPreferencesKey("frame_night_dim")
         val NOW_PLAYING = booleanPreferencesKey("now_playing")
         val NAV_SOUNDS = booleanPreferencesKey("nav_sounds")
+        val HOME_STYLE = stringPreferencesKey("home_style")
+        val METRO_TILE_FLIP = booleanPreferencesKey("metro_tile_flip")
+        val METRO_TILE_STYLE = stringPreferencesKey("metro_tile_style")
+        val METRO_ORDER = stringPreferencesKey("metro_order")
+        val METRO_ACCENT = intPreferencesKey("metro_accent")
+        val METRO_TURNSTILE_PERCENT = intPreferencesKey("metro_turnstile_percent")
+        val METRO_TILE_SIZES = stringSetPreferencesKey("metro_tile_sizes")
     }
 }

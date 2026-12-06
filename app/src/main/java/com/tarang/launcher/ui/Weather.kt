@@ -18,7 +18,14 @@ import kotlin.math.roundToInt
  * Current weather for the overlays. Kept deliberately tiny — a temperature and a condition glyph — to
  * sit quietly beside the clock or in the top bar.
  */
-data class WeatherData(val temp: Int, val glyph: String) {
+data class WeatherData(
+    val temp: Int,
+    val glyph: String,
+    /** Today's high and low, and a short condition name (null when the service gives none). */
+    val high: Int? = null,
+    val low: Int? = null,
+    val condition: String? = null,
+) {
     val tempText: String get() = "$temp°"
 }
 
@@ -82,12 +89,19 @@ private fun fetchLocation(): GeoLoc? = runCatching {
 private fun fetchWeather(loc: GeoLoc, fahrenheit: Boolean): WeatherData? = runCatching {
     val unit = if (fahrenheit) "fahrenheit" else "celsius"
     val url = "https://api.open-meteo.com/v1/forecast?latitude=${loc.lat}&longitude=${loc.lon}" +
-        "&current=temperature_2m,weather_code&temperature_unit=$unit"
+        "&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min" +
+        "&forecast_days=1&timezone=auto&temperature_unit=$unit"
     val json = httpGet(url) ?: return null
-    val cur = JSONObject(json).getJSONObject("current")
+    val root = JSONObject(json)
+    val cur = root.getJSONObject("current")
+    val daily = root.optJSONObject("daily")
+    val code = cur.getInt("weather_code")
     WeatherData(
         temp = cur.getDouble("temperature_2m").roundToInt(),
-        glyph = weatherGlyph(cur.getInt("weather_code")),
+        glyph = weatherGlyph(code),
+        high = daily?.optJSONArray("temperature_2m_max")?.optDouble(0)?.takeIf { !it.isNaN() }?.roundToInt(),
+        low = daily?.optJSONArray("temperature_2m_min")?.optDouble(0)?.takeIf { !it.isNaN() }?.roundToInt(),
+        condition = weatherCondition(code),
     )
 }.getOrNull()
 
@@ -105,6 +119,22 @@ private fun httpGet(urlStr: String): String? = runCatching {
         conn.disconnect()
     }
 }.getOrNull()
+
+/** WMO weather codes → a short lower-case condition name (the Metro weather tile). */
+private fun weatherCondition(code: Int): String = when (code) {
+    0 -> "clear"
+    1 -> "mostly clear"
+    2 -> "partly cloudy"
+    3 -> "cloudy"
+    45, 48 -> "fog"
+    in 51..57 -> "drizzle"
+    in 61..67 -> "rain"
+    in 71..77 -> "snow"
+    in 80..82 -> "showers"
+    in 85..86 -> "snow showers"
+    in 95..99 -> "thunderstorm"
+    else -> "cloudy"
+}
 
 /** WMO weather codes → a single condition glyph. */
 private fun weatherGlyph(code: Int): String = when (code) {

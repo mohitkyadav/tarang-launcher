@@ -50,11 +50,15 @@ fun AppContextMenu(
     appLabel: String,
     isFavorite: Boolean,
     onToggleFavorite: () -> Unit,
-    onMove: () -> Unit,
+    onMove: (() -> Unit)?,
     onDismiss: () -> Unit,
     onAppInfo: () -> Unit,
     onUninstall: () -> Unit,
     onHide: (() -> Unit)? = null,
+    // The Metro home: opens the tile size menu.
+    onResize: (() -> Unit)? = null,
+    // The Metro home: moves this tile in the tile order (for every app, not only favourites).
+    onMoveTile: (() -> Unit)? = null,
 ) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         val titleFocus = remember { FocusRequester() }
@@ -82,9 +86,13 @@ fun AppContextMenu(
                         .padding(start = 8.dp, bottom = 10.dp),
                 )
 
+                // Metro: the tile actions come first, away from Hide app, so a press too many cannot
+                // hide the app.
+                onMoveTile?.let { move -> MenuRow(R.drawable.ic_swap_horiz, "Move") { move() } }
+                onResize?.let { resize -> MenuRow(R.drawable.ic_resize, "Resize") { resize() } }
                 if (isFavorite) {
                     MenuRow(R.drawable.ic_star, "Remove from favorites") { onToggleFavorite(); onDismiss() }
-                    MenuRow(R.drawable.ic_swap_horiz, "Move") { onMove() }
+                    onMove?.let { move -> MenuRow(R.drawable.ic_swap_horiz, "Move") { move() } }
                 } else {
                     MenuRow(R.drawable.ic_star_outline, "Add to favorites") { onToggleFavorite(); onDismiss() }
                     onHide?.let { hide ->
@@ -100,9 +108,55 @@ fun AppContextMenu(
     }
 }
 
+/**
+ * The Metro tile size menu: one row per size in [labels], with a check on [selected]. Opens with
+ * focus on the title, like [AppContextMenu], so the OK press that opened it cannot pick a size.
+ */
+@Composable
+fun TileSizeMenu(
+    appLabel: String,
+    labels: List<String>,
+    selected: Int,
+    onPick: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        val titleFocus = remember { FocusRequester() }
+        val colors = LocalLauncherColors.current
+        Box(
+            modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth(0.42f)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(colors.panel)
+                    .padding(28.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = "Resize $appLabel",
+                    color = colors.text,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .focusRequester(titleFocus)
+                        .focusable()
+                        .padding(start = 8.dp, bottom = 10.dp),
+                )
+                labels.forEachIndexed { i, label ->
+                    MenuRow(if (i == selected) R.drawable.ic_check else null, label) { onPick(i); onDismiss() }
+                }
+            }
+        }
+        LaunchedEffect(Unit) { runCatching { titleFocus.requestFocus() } }
+    }
+}
+
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-private fun MenuRow(iconRes: Int, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun MenuRow(iconRes: Int?, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val colors = LocalLauncherColors.current
     val tint = if (focused) colors.onHighlight else colors.text
@@ -123,12 +177,16 @@ private fun MenuRow(iconRes: Int, label: String, modifier: Modifier = Modifier, 
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Image(
-                painter = painterResource(iconRes),
-                contentDescription = null,
-                modifier = Modifier.size(24.dp),
-                colorFilter = ColorFilter.tint(tint),
-            )
+            if (iconRes != null) {
+                Image(
+                    painter = painterResource(iconRes),
+                    contentDescription = null,
+                    modifier = Modifier.size(24.dp),
+                    colorFilter = ColorFilter.tint(tint),
+                )
+            } else {
+                Box(modifier = Modifier.size(24.dp))
+            }
             Text(label, color = tint, fontSize = 17.sp, fontWeight = FontWeight.Medium)
         }
     }

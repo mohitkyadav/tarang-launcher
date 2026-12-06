@@ -90,6 +90,7 @@ import com.tarang.launcher.data.FRAME_INTERVALS
 import com.tarang.launcher.data.FrameClockPosition
 import com.tarang.launcher.data.FrameClockSize
 import com.tarang.launcher.data.FrameSource
+import com.tarang.launcher.data.HomeStyle
 import com.tarang.launcher.data.LauncherSettings
 import com.tarang.launcher.data.MAX_COLUMNS
 import com.tarang.launcher.data.MIN_COLUMNS
@@ -133,6 +134,11 @@ fun SettingsScreen(
     onToggleArtworkApp: (String, Boolean) -> Unit,
     theme: ThemeMode,
     onTheme: (ThemeMode) -> Unit,
+    onHomeStyle: (HomeStyle) -> Unit,
+    onMetroTileFlip: (Boolean) -> Unit,
+    onMetroTileStyle: (com.tarang.launcher.data.MetroTileStyle) -> Unit,
+    onMetroAccent: (Int) -> Unit,
+    onMetroTurnstilePercent: (Int) -> Unit,
     hiddenApps: List<AppInfo>,
     onUnhideApp: (String) -> Unit,
     onFrameSource: (FrameSource) -> Unit,
@@ -166,16 +172,25 @@ fun SettingsScreen(
     onRequestInstallPermission: () -> Unit,
     onClose: () -> Unit,
     startAtUpdates: Boolean = false,
+    // The Metro weather tile opens the page here.
+    startAtWeather: Boolean = false,
 ) {
     val colors = LocalLauncherColors.current
     var section by remember {
-        mutableStateOf(if (startAtUpdates) SettingsSection.UPDATES else SettingsSection.APPEARANCE)
+        mutableStateOf(
+            when {
+                startAtUpdates -> SettingsSection.UPDATES
+                startAtWeather -> SettingsSection.WEATHER
+                else -> SettingsSection.APPEARANCE
+            },
+        )
     }
     // Hold Updates through Checking/Downloading and a short settle after, so a focus blip
     // onto Appearance cannot dispose the result pane before the next action chip focuses.
     var holdUpdatesSection by remember { mutableStateOf(false) }
     val firstSection = remember { FocusRequester() }
     val updatesSection = remember { FocusRequester() }
+    val weatherSection = remember { FocusRequester() }
 
     BackHandler { onClose() }
 
@@ -206,6 +221,7 @@ fun SettingsScreen(
                         },
                         modifier = when {
                             s == SettingsSection.UPDATES -> Modifier.focusRequester(updatesSection)
+                            s == SettingsSection.WEATHER -> Modifier.focusRequester(weatherSection)
                             i == 0 -> Modifier.focusRequester(firstSection)
                             else -> Modifier
                         },
@@ -251,6 +267,11 @@ fun SettingsScreen(
                         onToggleArtworkApp = onToggleArtworkApp,
                         theme = theme,
                         onTheme = onTheme,
+                        onHomeStyle = onHomeStyle,
+                        onMetroTileFlip = onMetroTileFlip,
+                        onMetroTileStyle = onMetroTileStyle,
+                        onMetroAccent = onMetroAccent,
+                        onMetroTurnstilePercent = onMetroTurnstilePercent,
                         onUseFrameArtWallpaper = onUseFrameArtWallpaper,
                         nowPlaying = settings.nowPlaying,
                         onNowPlaying = onNowPlaying,
@@ -327,7 +348,11 @@ fun SettingsScreen(
 
     // Open on Updates when the home banner sent the user here; otherwise Appearance.
     LaunchedEffect(Unit) {
-        val target = if (startAtUpdates) updatesSection else firstSection
+        val target = when {
+            startAtUpdates -> updatesSection
+            startAtWeather -> weatherSection
+            else -> firstSection
+        }
         runCatching { target.requestFocus() }
     }
 
@@ -402,6 +427,11 @@ private fun AppearancePane(
     onToggleArtworkApp: (String, Boolean) -> Unit,
     theme: ThemeMode,
     onTheme: (ThemeMode) -> Unit,
+    onHomeStyle: (HomeStyle) -> Unit,
+    onMetroTileFlip: (Boolean) -> Unit,
+    onMetroTileStyle: (com.tarang.launcher.data.MetroTileStyle) -> Unit,
+    onMetroAccent: (Int) -> Unit,
+    onMetroTurnstilePercent: (Int) -> Unit,
     onUseFrameArtWallpaper: (Boolean) -> Unit,
     nowPlaying: Boolean,
     onNowPlaying: (Boolean) -> Unit,
@@ -416,6 +446,69 @@ private fun AppearancePane(
         verticalArrangement = Arrangement.spacedBy(22.dp),
     ) {
         PaneTitle("Appearance")
+
+        SectionLabel("Home style")
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            ToggleChip("Glass", settings.homeStyle == HomeStyle.GLASS) { onHomeStyle(HomeStyle.GLASS) }
+            ToggleChip("Metro", settings.homeStyle == HomeStyle.METRO) { onHomeStyle(HomeStyle.METRO) }
+        }
+        if (settings.homeStyle == HomeStyle.METRO) {
+            Text(
+                "Metro shows your app tiles over your wallpaper. The live tiles in the last group open " +
+                    "these settings, Frame Art, weather and the playing app.",
+                color = LocalLauncherColors.current.textDim,
+                fontSize = 13.sp,
+            )
+            SectionLabel("Tile background")
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                val style = settings.metroTileStyle
+                ToggleChip("Solid", style == com.tarang.launcher.data.MetroTileStyle.SOLID) {
+                    onMetroTileStyle(com.tarang.launcher.data.MetroTileStyle.SOLID)
+                }
+                ToggleChip("Through the tiles", style == com.tarang.launcher.data.MetroTileStyle.SEE_THROUGH) {
+                    onMetroTileStyle(com.tarang.launcher.data.MetroTileStyle.SEE_THROUGH)
+                }
+            }
+            Text(
+                "Solid shows coloured tiles over the wallpaper. Through the tiles shows a black screen, " +
+                    "and the wallpaper shows only through the tiles, with white logos.",
+                color = LocalLauncherColors.current.textDim,
+                fontSize = 13.sp,
+            )
+            if (settings.metroTileStyle == com.tarang.launcher.data.MetroTileStyle.SOLID) {
+                SectionLabel("Tile colour")
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    for ((name, argb) in MetroAccentColors) {
+                        ColorChip(name, Color(argb), settings.metroAccent == argb) { onMetroAccent(argb) }
+                    }
+                }
+            }
+            SectionLabel("Turnstile speed")
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                for (pct in listOf(50, 65, 80, 100, 125, 150, 200)) {
+                    ToggleChip("${pct / 100f}×".replace(".0×", "×"), settings.metroTurnstilePercent == pct) {
+                        onMetroTurnstilePercent(pct)
+                    }
+                }
+            }
+            Text(
+                "The length of the tile swing when you open an app or come back. 1× is the reference " +
+                    "animation. A smaller number is faster.",
+                color = LocalLauncherColors.current.textDim,
+                fontSize = 13.sp,
+            )
+            SectionLabel("Live tile flips")
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                ToggleChip("On", settings.metroTileFlip) { onMetroTileFlip(true) }
+                ToggleChip("Off", !settings.metroTileFlip) { onMetroTileFlip(false) }
+            }
+        }
 
         // Order: the fundamentals people reach for first (theme, grid density, wallpaper), then the
         // wallpaper family grouped together, then chrome/extras, with the experimental motion switch
@@ -1546,6 +1639,58 @@ private fun BoxScope.SelectedBadge() {
         contentAlignment = Alignment.Center,
     ) {
         Text("✓", color = colors.onHighlight, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+/** The Windows Phone 8.1 accent colours for the Metro tiles. */
+private val MetroAccentColors: List<Pair<String, Int>> = listOf(
+    "Cobalt" to 0xFF0050EF.toInt(),
+    "Cyan" to 0xFF1BA1E2.toInt(),
+    "Teal" to 0xFF00ABA9.toInt(),
+    "Emerald" to 0xFF008A00.toInt(),
+    "Lime" to 0xFF60A917.toInt(),
+    "Amber" to 0xFFF0A30A.toInt(),
+    "Mango" to 0xFFFA6800.toInt(),
+    "Red" to 0xFFE51400.toInt(),
+    "Crimson" to 0xFFA20025.toInt(),
+    "Magenta" to 0xFFD80073.toInt(),
+    "Violet" to 0xFFAA00FF.toInt(),
+    "Steel" to 0xFF647687.toInt(),
+)
+
+/** A [ToggleChip] with a colour swatch before its name. */
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun ColorChip(label: String, color: Color, active: Boolean, onClick: () -> Unit) {
+    val colors = LocalLauncherColors.current
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(percent = 50)
+    val selectedOutline = if (active && !focused) Modifier.border(2.dp, colors.highlight, shape) else Modifier
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.onFocusChanged { focused = it.isFocused }.then(selectedOutline),
+        shape = ClickableSurfaceDefaults.shape(shape),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = colors.chip,
+            focusedContainerColor = colors.highlight,
+        ),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(start = 14.dp, end = 22.dp, top = 10.dp, bottom = 10.dp),
+        ) {
+            Box(modifier = Modifier.size(18.dp).background(color, RoundedCornerShape(percent = 50)))
+            Text(
+                text = label,
+                color = if (focused) colors.onHighlight else colors.text,
+                fontSize = 15.sp,
+                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
     }
 }
 

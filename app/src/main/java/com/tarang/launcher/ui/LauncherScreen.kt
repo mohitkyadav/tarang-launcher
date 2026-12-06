@@ -79,6 +79,7 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import com.tarang.launcher.R
 import com.tarang.launcher.data.FrameSource
+import com.tarang.launcher.data.HomeStyle
 import com.tarang.launcher.data.LauncherSettings
 import com.tarang.launcher.data.WeatherUnit
 import com.tarang.launcher.di.AppContainer
@@ -106,6 +107,8 @@ private const val LAUNCH_COVER_TIMEOUT_MS = 8_000L
 fun LauncherScreen(
     container: AppContainer,
     modifier: Modifier = Modifier,
+    // Counts the activity window enter animations that are complete (see HomeActivity).
+    enterAnimationsDone: kotlinx.coroutines.flow.StateFlow<Int>? = null,
 ) {
     val viewModel: LauncherViewModel = viewModel(
         factory = LauncherViewModel.provideFactory(
@@ -129,6 +132,7 @@ fun LauncherScreen(
     val settings = settingsOrNull ?: return
     var showSettings by remember { mutableStateOf(false) }
     var openSettingsAtUpdates by remember { mutableStateOf(false) }
+    var openSettingsAtWeather by remember { mutableStateOf(false) }
     val tuneFocus = remember { FocusRequester() }
     val bannerFocus = remember { FocusRequester() }
 
@@ -174,6 +178,72 @@ fun LauncherScreen(
     // Filter the hidden apps once (not on every recomposition) so the grid list stays stable.
     val visibleGrid = remember(uiState.gridApps, settings.hiddenApps) {
         uiState.gridApps.filterNot { it.packageName in settings.hiddenApps }
+    }
+
+    // Metro home: only the tiles. Return here, before any of the glass home (wallpaper, top bar,
+    // weather, now playing, Frame Art, sounds) is composed, so that none of it costs anything. The
+    // settings page still opens over the glass composition below.
+    val metro = settings.homeStyle == HomeStyle.METRO
+    // The first Metro appearance swings forward; a return from the settings page swings back.
+    var metroShown by remember { mutableStateOf(false) }
+    if (metro && !showSettings) {
+        val metroApps = remember(uiState.dockApps, visibleGrid) { uiState.dockApps + visibleGrid }
+        val favorites = remember(uiState.dockApps) { uiState.dockApps.mapTo(HashSet()) { it.packageName } }
+        // The wallpaper set in Settings, as one still image behind the tiles: the photo when one is
+        // selected, otherwise the selected gradient. No hover artwork, no Frame Art, no animation.
+        val metroPreset = WallpaperPresets.getOrElse(settings.wallpaperId) { WallpaperPresets.first() }
+        val metroImage = settings.wallpaperImagePath
+        val metroShowImage = settings.useImageWallpaper && metroImage != null &&
+            remember(metroImage) { File(metroImage).exists() }
+        val metroDark = rememberIsDark(settings.theme)
+        // The live tiles. Each fetch runs only when its own setting is on (as on the glass home).
+        val metroWeather = rememberWeather(
+            enabled = settings.weatherOnHome || settings.frameWeather,
+            fahrenheit = settings.weatherUnit == WeatherUnit.FAHRENHEIT,
+            lat = settings.weatherLat,
+            lon = settings.weatherLon,
+        )
+        val metroPlaying = rememberNowPlaying(settings.nowPlaying)
+        MetroHome(
+            background = {
+                if (metroShowImage && metroImage != null) {
+                    ImageWallpaper(path = metroImage, isDark = metroDark, modifier = Modifier.fillMaxSize())
+                } else {
+                    AnimatedWallpaper(
+                        preset = metroPreset,
+                        animated = false,
+                        ambient = null,
+                        isDark = metroDark,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            },
+            apps = metroApps,
+            favorites = favorites,
+            iconLoader = container.iconLoader,
+            launchApp = viewModel::launchApp,
+            onToggleFavorite = viewModel::toggleFavorite,
+            onHideApp = { viewModel.setAppHidden(it, true) },
+            onAppInfo = { viewModel.openAppInfo(it) },
+            onUninstall = { viewModel.uninstallApp(it) },
+            onResize = viewModel::setMetroTileSize,
+            onMetroOrder = viewModel::setMetroOrder,
+            settings = settings,
+            isDark = metroDark,
+            weather = metroWeather,
+            nowPlaying = metroPlaying,
+            updateAvailable = updateState is com.tarang.launcher.viewmodel.UpdateUiState.Available,
+            onOpenSettings = { target ->
+                openSettingsAtUpdates = target == MetroSettingsTarget.UPDATES
+                openSettingsAtWeather = target == MetroSettingsTarget.WEATHER
+                showSettings = true
+            },
+            enterDirection = if (metroShown) TurnDirection.BACK else TurnDirection.FORWARD,
+            enterAnimationsDone = enterAnimationsDone,
+            modifier = modifier,
+        )
+        SideEffect { metroShown = true }
+        return
     }
     val preset = WallpaperPresets.getOrElse(settings.wallpaperId) { WallpaperPresets.first() }
     val imagePath = settings.wallpaperImagePath
@@ -574,6 +644,11 @@ fun LauncherScreen(
                     onToggleArtworkApp = viewModel::setArtworkApp,
                     theme = settings.theme,
                     onTheme = viewModel::setTheme,
+                    onHomeStyle = viewModel::setHomeStyle,
+                    onMetroTileFlip = viewModel::setMetroTileFlip,
+                    onMetroTileStyle = viewModel::setMetroTileStyle,
+                    onMetroAccent = viewModel::setMetroAccent,
+                    onMetroTurnstilePercent = viewModel::setMetroTurnstilePercent,
                     hiddenApps = uiState.allApps.filter { it.packageName in settings.hiddenApps },
                     onUnhideApp = { viewModel.setAppHidden(it, false) },
                     onFrameSource = viewModel::setFrameSource,
@@ -609,8 +684,10 @@ fun LauncherScreen(
                         sounds.back()
                         showSettings = false
                         openSettingsAtUpdates = false
+                        openSettingsAtWeather = false
                     },
                     startAtUpdates = openSettingsAtUpdates,
+                    startAtWeather = openSettingsAtWeather,
 
                 )
             } else {

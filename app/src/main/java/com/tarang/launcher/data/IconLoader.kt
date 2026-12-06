@@ -22,6 +22,16 @@ import java.io.File
  * - [Banner]: the app's wide banner image (the tvOS-style look).
  * - [Fallback]: apps without a banner — their square icon centered on a color drawn from it.
  */
+/**
+ * White logo art for the Metro see-through tiles. [wordmark] is the banner's logo cut out of its flat
+ * background. [glyph] is the shape of the app icon (its monochrome or foreground layer). Either is
+ * null when the app has no art that makes a clean white logo.
+ */
+data class MonoArt(
+    val wordmark: androidx.compose.ui.graphics.ImageBitmap?,
+    val glyph: androidx.compose.ui.graphics.ImageBitmap?,
+)
+
 sealed interface TileArt {
     data class Banner(val image: androidx.compose.ui.graphics.ImageBitmap) : TileArt
     data class Fallback(val icon: androidx.compose.ui.graphics.ImageBitmap?, val color: Color) : TileArt
@@ -40,6 +50,7 @@ sealed interface TileArt {
 class IconLoader(context: Context) {
 
     private val pm: PackageManager = context.applicationContext.packageManager
+    private val appContext: Context = context.applicationContext
     // Bounded by bytes so a TV with hundreds of apps can't grow it without limit (sizes in KB).
     private val tileCache = object : LruCache<String, TileArt>(TILE_CACHE_KB) {
         override fun sizeOf(key: String, value: TileArt): Int {
@@ -51,6 +62,10 @@ class IconLoader(context: Context) {
         }
     }
     private val colorCache = LruCache<String, Int>(CACHE_ENTRIES)
+    private val monoCache = LruCache<String, MonoArt>(CACHE_ENTRIES)
+
+    // The plain app icons for the Metro small tiles. There are few small tiles, so a count limit is enough.
+    private val iconCache = LruCache<String, androidx.compose.ui.graphics.ImageBitmap>(SMALL_ICON_ENTRIES)
 
     private val diskDir = File(context.applicationContext.filesDir, "tiles")
     private val indexFile = File(diskDir, "tiles.json")
@@ -68,6 +83,43 @@ class IconLoader(context: Context) {
             tileCache.put(app.packageName, tile)
             tile
         }
+    }
+
+    /** The app's icon (not its banner), for a Metro small tile. Null when the app has no icon. */
+    suspend fun loadIcon(app: AppInfo): androidx.compose.ui.graphics.ImageBitmap? {
+        iconCache.get(app.packageName)?.let { return it }
+        return withContext(Dispatchers.IO) {
+            val bmp = resolveIcon(app)?.toBitmap(ICON_PX, ICON_PX)?.asImageBitmap() ?: return@withContext null
+            iconCache.put(app.packageName, bmp)
+            bmp
+        }
+    }
+
+    /** The white logo art for a Metro see-through tile. It is made once, then kept in memory. */
+    suspend fun loadMono(app: AppInfo): MonoArt {
+        monoCache.get(app.packageName)?.let { return it }
+        return withContext(Dispatchers.IO) {
+            val art = monoOverride(app.packageName) ?: MonoArt(
+                wordmark = runCatching { resolveBanner(app)?.let { MonoLogo.fromBanner(it, BANNER_W, BANNER_H) } }.getOrNull(),
+                glyph = runCatching { resolveIcon(app)?.let { MonoLogo.fromIcon(it, MONO_GLYPH_PX) } }.getOrNull(),
+            )
+            monoCache.put(app.packageName, art)
+            art
+        }
+    }
+
+    /**
+     * Apps whose banner and icon make no clean white logo. Settings uses the launcher's own gear.
+     * Apple TV shows its name in thin text (no logo).
+     */
+    private fun monoOverride(pkg: String): MonoArt? = when (pkg) {
+        "com.android.tv.settings", "com.google.tv.settings.chromecast" -> MonoArt(
+            wordmark = null,
+            glyph = androidx.core.content.ContextCompat.getDrawable(appContext, com.tarang.launcher.R.drawable.ic_settings)
+                ?.let { MonoLogo.fromShape(it, MONO_GLYPH_PX) },
+        )
+        "com.apple.atve.androidtv.appletv" -> MonoArt(wordmark = null, glyph = null)
+        else -> null
     }
 
     /** Brand color drawn from the app's icon, used for the ambient wallpaper tint. */
@@ -185,6 +237,8 @@ class IconLoader(context: Context) {
         const val BANNER_W = 320
         const val BANNER_H = 180 // 16:9 native banner; the UI crops it to the 5:3 tile
         const val ICON_PX = 144
+        const val SMALL_ICON_ENTRIES = 32
+        const val MONO_GLYPH_PX = 192
         const val PALETTE_PX = 64
         const val UNKNOWN_STAMP = -1L
         val DEFAULT_TILE_ARGB = 0xFF2A2A2C.toInt()
