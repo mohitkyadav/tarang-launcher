@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- True only in the nonMinifiedRelease build, which the baseline profile run uses. Then the
+         profile journey can switch the home style with intent extras (see HomeActivity). The
+         release APK always has false, so it ignores those extras. -->
+    <bool name="profile_journey_hooks">false</bool>
+</resources>

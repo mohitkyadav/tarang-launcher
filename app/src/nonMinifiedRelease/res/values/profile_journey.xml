@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The baseline profile build: the profile journey may switch the home style. -->
+    <bool name="profile_journey_hooks">true</bool>
+</resources>
