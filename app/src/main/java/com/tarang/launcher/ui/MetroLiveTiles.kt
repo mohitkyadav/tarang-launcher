@@ -23,6 +23,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -51,6 +52,13 @@ internal enum class LiveKind { CLOCK, WEATHER, MUSIC, PHOTOS, SETTINGS }
 
 /** The tile colour from the reference demo (cobalt). */
 internal val MetroAccent = Color(0xFF0050EF)
+
+/** True when the Metro tiles show the wallpaper through them (the Windows Phone 8.1 look). */
+internal val LocalSeeThrough = staticCompositionLocalOf { false }
+
+/** The fill of a tile with no picture: the accent colour, or nothing when the wallpaper shows through. */
+@Composable
+internal fun tileFill(): Color = if (LocalSeeThrough.current) Color.Transparent else MetroAccent
 
 // A live tile flips about every 8 seconds. Each tile starts at a different time, so they do not flip
 // together. Half a flip is 220ms out (ease-in), then 280ms in (ease-out).
@@ -153,7 +161,7 @@ internal fun ClockTile(size: TileSize, flip: Boolean, paused: () -> Boolean) {
     val wd = weekday.format(now).lowercase()
     val d = day.format(now)
     val mo = month.format(now).lowercase()
-    Box(modifier = Modifier.fillMaxSize().background(MetroAccent)) {
+    Box(modifier = Modifier.fillMaxSize().background(tileFill())) {
         FlipFaces(enabled = flip, startDelayMs = 0L, paused = paused) { face ->
             val front = face % 2 == 0
             when (size) {
@@ -204,7 +212,7 @@ internal fun ClockTile(size: TileSize, flip: Boolean, paused: () -> Boolean) {
 internal fun WeatherTile(weather: WeatherData, city: String?, size: TileSize, flip: Boolean, paused: () -> Boolean) {
     val range = if (weather.high != null && weather.low != null) "${weather.high}° / ${weather.low}°" else null
     val place = (city ?: "your area").lowercase()
-    Box(modifier = Modifier.fillMaxSize().background(MetroAccent)) {
+    Box(modifier = Modifier.fillMaxSize().background(tileFill())) {
         FlipFaces(enabled = flip, startDelayMs = 2_700L, paused = paused) { face ->
             val front = face % 2 == 0
             when (size) {
@@ -269,7 +277,7 @@ internal fun WeatherTile(weather: WeatherData, city: String?, size: TileSize, fl
 internal fun MusicTile(playing: NowPlaying, size: TileSize, flip: Boolean, paused: () -> Boolean) {
     val art = playing.art
     val small = size == TileSize.SMALL
-    Box(modifier = Modifier.fillMaxSize().background(MetroAccent)) {
+    Box(modifier = Modifier.fillMaxSize().background(tileFill())) {
         // A small tile has no room for text, so it shows the art only and does not flip.
         FlipFaces(enabled = flip && art != null && !small, startDelayMs = 5_300L, paused = paused) { face ->
             if (art != null && (face % 2 == 0 || small)) {
@@ -329,7 +337,7 @@ internal fun FrameArtTile(size: TileSize) {
         TileSize.WIDE -> 42.dp
         TileSize.LARGE -> 68.dp
     }
-    Box(modifier = Modifier.fillMaxSize().background(MetroAccent)) {
+    Box(modifier = Modifier.fillMaxSize().background(tileFill())) {
         Image(
             painter = painterResource(R.drawable.ic_frame),
             contentDescription = null,
@@ -350,7 +358,7 @@ internal fun SettingsTile(size: TileSize, updateAvailable: Boolean) {
         TileSize.WIDE -> 42.dp
         TileSize.LARGE -> 68.dp
     }
-    Box(modifier = Modifier.fillMaxSize().background(MetroAccent)) {
+    Box(modifier = Modifier.fillMaxSize().background(tileFill())) {
         Image(
             painter = painterResource(R.drawable.ic_settings),
             contentDescription = null,
@@ -366,6 +374,37 @@ internal fun SettingsTile(size: TileSize, updateAvailable: Boolean) {
                     .align(if (small) Alignment.TopEnd else Alignment.BottomEnd)
                     .padding(end = if (small) 6.dp else 12.dp, top = if (small) 4.dp else 0.dp, bottom = if (small) 0.dp else 9.dp),
             )
+        }
+    }
+}
+
+/**
+ * The now playing face of the playing app's own tile: the album art with the title, or the title and
+ * artist when there is no art. A small tile shows the art only.
+ */
+@Composable
+internal fun NowPlayingFace(playing: NowPlaying, size: TileSize) {
+    val art = playing.art
+    val small = size == TileSize.SMALL
+    Box(modifier = Modifier.fillMaxSize().background(tileFill())) {
+        if (art != null) {
+            Image(bitmap = art, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            if (!small) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.6f))),
+                )
+                TileLabel(playing.artist?.let { "${playing.title} · $it" } ?: playing.title)
+            }
+        } else if (small) {
+            BasicText("♪", style = style(28), modifier = Modifier.align(Alignment.Center))
+        } else {
+            Column(modifier = Modifier.fillMaxSize().padding(14.dp)) {
+                BasicText(playing.title, style = style(20, FontWeight.Light), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                playing.artist?.let { BasicText(it, style = style(14), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            }
+            TileLabel("now playing")
         }
     }
 }

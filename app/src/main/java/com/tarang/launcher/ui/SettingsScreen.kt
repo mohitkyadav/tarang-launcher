@@ -136,6 +136,7 @@ fun SettingsScreen(
     onTheme: (ThemeMode) -> Unit,
     onHomeStyle: (HomeStyle) -> Unit,
     onMetroTileFlip: (Boolean) -> Unit,
+    onMetroTileStyle: (com.tarang.launcher.data.MetroTileStyle) -> Unit,
     hiddenApps: List<AppInfo>,
     onUnhideApp: (String) -> Unit,
     onFrameSource: (FrameSource) -> Unit,
@@ -266,6 +267,7 @@ fun SettingsScreen(
                         onTheme = onTheme,
                         onHomeStyle = onHomeStyle,
                         onMetroTileFlip = onMetroTileFlip,
+                        onMetroTileStyle = onMetroTileStyle,
                         onUseFrameArtWallpaper = onUseFrameArtWallpaper,
                         nowPlaying = settings.nowPlaying,
                         onNowPlaying = onNowPlaying,
@@ -423,6 +425,7 @@ private fun AppearancePane(
     onTheme: (ThemeMode) -> Unit,
     onHomeStyle: (HomeStyle) -> Unit,
     onMetroTileFlip: (Boolean) -> Unit,
+    onMetroTileStyle: (com.tarang.launcher.data.MetroTileStyle) -> Unit,
     onUseFrameArtWallpaper: (Boolean) -> Unit,
     nowPlaying: Boolean,
     onNowPlaying: (Boolean) -> Unit,
@@ -447,6 +450,22 @@ private fun AppearancePane(
             Text(
                 "Metro shows your app tiles over your wallpaper. The live tiles in the last group open " +
                     "these settings, Frame Art, weather and the playing app.",
+                color = LocalLauncherColors.current.textDim,
+                fontSize = 13.sp,
+            )
+            SectionLabel("Tile background")
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                val style = settings.metroTileStyle
+                ToggleChip("Solid", style == com.tarang.launcher.data.MetroTileStyle.SOLID) {
+                    onMetroTileStyle(com.tarang.launcher.data.MetroTileStyle.SOLID)
+                }
+                ToggleChip("Through the tiles", style == com.tarang.launcher.data.MetroTileStyle.SEE_THROUGH) {
+                    onMetroTileStyle(com.tarang.launcher.data.MetroTileStyle.SEE_THROUGH)
+                }
+            }
+            Text(
+                "Solid shows coloured tiles over the wallpaper. Through the tiles shows a black screen, " +
+                    "and the wallpaper shows only through the tiles, with white logos.",
                 color = LocalLauncherColors.current.textDim,
                 fontSize = 13.sp,
             )

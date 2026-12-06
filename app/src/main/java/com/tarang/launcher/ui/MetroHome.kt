@@ -38,6 +38,21 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
+import com.tarang.launcher.data.MonoArt
+import com.tarang.launcher.data.MetroTileStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.BoxScope
 import com.tarang.launcher.data.TvArtwork
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Brush
@@ -123,6 +138,12 @@ private const val PAGE_GAP_MS = 40f
 private const val RETURN_WAIT_MAX_MS = 1_000L
 
 private val WallpaperDim = Color.Black.copy(alpha = 0.15f)
+
+// A light shade on each see-through tile, so the white logos read on a bright part of the wallpaper.
+private val SeeThroughTint = Color.Black.copy(alpha = 0.12f)
+
+/** The recorded wallpaper that the see-through tiles show. Null in the solid style. */
+private val LocalBackdrop = staticCompositionLocalOf<GraphicsLayer?> { null }
 
 private val LabelStyle = TextStyle(color = Color.White, fontSize = 13.sp)
 
@@ -236,12 +257,28 @@ fun MetroHome(
 ) {
     // At home, Back does nothing (as on the glass home).
     BackHandler(enabled = true) { }
+    val seeThrough = settings.metroTileStyle == MetroTileStyle.SEE_THROUGH
+    // The wallpaper is recorded once into this layer. In the solid style it is drawn full screen. In
+    // the see-through style the screen stays black, and each tile draws its own part of the layer.
+    val backdrop = rememberGraphicsLayer()
     Box(modifier = modifier.fillMaxSize().background(Color.Black)) {
         // The wallpaper stays still: only the tiles swing.
-        background()
-        // A light dark layer, so the tiles stand out from a busy or bright wallpaper.
-        Box(modifier = Modifier.fillMaxSize().background(WallpaperDim))
-        if (apps.isNotEmpty()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithContent {
+                    backdrop.record { this@drawWithContent.drawContent() }
+                    if (!seeThrough) drawLayer(backdrop)
+                },
+        ) {
+            background()
+            // A light dark layer, so the tiles stand out from a busy or bright wallpaper.
+            Box(modifier = Modifier.fillMaxSize().background(WallpaperDim))
+        }
+        if (apps.isNotEmpty()) CompositionLocalProvider(
+            LocalSeeThrough provides seeThrough,
+            LocalBackdrop provides if (seeThrough) backdrop else null,
+        ) {
             MetroStart(
                 apps = apps,
                 favorites = favorites,
@@ -424,7 +461,10 @@ private fun MetroStart(
 
     // The apps, then the live tiles. A live tile is there only when it has something to show.
     val hasWeather = settings.weatherOnHome && weather != null
-    val hasMusic = nowPlaying != null
+    // The playing app's own tile becomes live. The separate now playing tile shows only when the
+    // playing app has no tile here (for example, a hidden app).
+    val playingPkg = nowPlaying?.packageName
+    val hasMusic = nowPlaying != null && apps.none { it.packageName == playingPkg }
     // An app without a chosen size is wide when it is a favourite, otherwise medium.
     fun sizeOf(app: AppInfo): TileSize = settings.metroTileSizes[app.packageName]
         ?: if (app.packageName in favorites) TileSize.WIDE else TileSize.MEDIUM
@@ -467,6 +507,7 @@ private fun MetroStart(
                 turnstile = turnstile,
                 focusRequester = if (cell.key == firstKey) firstTile else null,
                 artwork = settings.useAppArtwork && cell.key in settings.artworkApps,
+                playing = nowPlaying?.takeIf { it.packageName == cell.key },
                 flip = flip,
                 paused = paused,
                 onClick = { open(cell.app.packageName, cell.key) },
@@ -704,9 +745,27 @@ private fun MetroTileFrame(
         ),
     ) {
         // The frame is drawn inside the Surface, so it grows with the focused tile.
+        val backdrop = LocalBackdrop.current
+        // The tile's place on screen. A scroll changes it, and the tile then draws its new part of the
+        // wallpaper, so the wallpaper stays still while the tiles move over it.
+        var origin by remember { mutableStateOf(Offset.Zero) }
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .then(
+                    if (backdrop == null) {
+                        Modifier
+                    } else {
+                        Modifier
+                            .onGloballyPositioned { origin = it.positionInRoot() }
+                            .drawBehind {
+                                clipRect {
+                                    translate(-origin.x, -origin.y) { drawLayer(backdrop) }
+                                }
+                                drawRect(SeeThroughTint)
+                            }
+                    },
+                )
                 .drawWithContent {
                     drawContent()
                     if (focused) drawFocusFrame()
@@ -716,6 +775,78 @@ private fun MetroTileFrame(
         }
     }
 }
+
+/**
+ * The see-through face of an app (Windows Phone 8.1): a white logo over the wallpaper. A small tile
+ * shows the icon shape, or the first letter. The other sizes show the banner's logo, else the icon
+ * shape with the name, else the name in thin text.
+ */
+@Composable
+private fun MonoFace(app: AppInfo, size: TileSize, iconLoader: IconLoader) {
+    val mono: MonoArt? by produceState<MonoArt?>(initialValue = null, app.packageName) {
+        value = iconLoader.loadMono(app)
+    }
+    val m = mono ?: return
+    Box(modifier = Modifier.fillMaxSize()) {
+        when {
+            size == TileSize.SMALL -> {
+                val glyph = m.glyph
+                if (glyph != null) {
+                    Image(
+                        bitmap = glyph,
+                        contentDescription = app.label,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.align(Alignment.Center).size(span(1) * 0.6f),
+                    )
+                } else {
+                    BasicText(
+                        app.label.take(1).uppercase(),
+                        style = MonoNameStyle.copy(fontSize = 22.sp),
+                        modifier = Modifier.align(Alignment.Center),
+                    )
+                }
+            }
+            m.wordmark != null -> Image(
+                bitmap = m.wordmark,
+                contentDescription = app.label,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .fillMaxWidth(0.74f)
+                    .fillMaxHeight(if (size == TileSize.LARGE) 0.3f else 0.42f),
+            )
+            m.glyph != null -> {
+                Image(
+                    bitmap = m.glyph,
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.align(Alignment.Center).size(span(minOf(size.w, size.h)) * 0.42f),
+                )
+                MonoLabel(app.label)
+            }
+            else -> BasicText(
+                app.label,
+                style = MonoNameStyle.copy(fontSize = if (size == TileSize.MEDIUM) 18.sp else 24.sp),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.align(Alignment.CenterStart).padding(horizontal = 12.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun BoxScope.MonoLabel(text: String) {
+    BasicText(
+        text = text,
+        style = LabelStyle,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.align(Alignment.BottomStart).padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
+    )
+}
+
+private val MonoNameStyle = TextStyle(color = Color.White, fontWeight = FontWeight.Light)
 
 /** The focused scale that makes the long side of a tile [FocusGrow] longer. */
 private fun focusScale(size: TileSize): Float = 1f + FocusGrow / span(maxOf(size.w, size.h))
@@ -747,6 +878,7 @@ private fun AppTile(
     turnstile: Turnstile,
     focusRequester: FocusRequester?,
     artwork: Boolean,
+    playing: NowPlaying?,
     flip: Boolean,
     paused: () -> Boolean,
     onClick: () -> Unit,
@@ -760,7 +892,12 @@ private fun AppTile(
         onClick = onClick,
         onLongClick = onLongClick,
     ) {
-        if (artwork) {
+        if (playing != null) {
+            // The playing app's tile flips between its own face and what plays.
+            FlipFaces(enabled = flip, startDelayMs = 1_000L, paused = paused) { face ->
+                if (face % 2 == 0) AppFace(app, size, iconLoader) else NowPlayingFace(playing, size)
+            }
+        } else if (artwork) {
             ArtworkFaces(app, size, iconLoader, flip, paused)
         } else {
             AppFace(app, size, iconLoader)
@@ -845,6 +982,10 @@ private fun ArtworkFaces(
  */
 @Composable
 private fun AppFace(app: AppInfo, size: TileSize, iconLoader: IconLoader) {
+    if (LocalSeeThrough.current) {
+        MonoFace(app, size, iconLoader)
+        return
+    }
     val art: TileArt? by produceState<TileArt?>(initialValue = null, app.packageName) {
         value = iconLoader.loadTile(app)
     }

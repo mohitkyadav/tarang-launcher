@@ -55,6 +55,12 @@ enum class HomeStyle { GLASS, METRO }
  * A Metro tile size, in small-tile units (the Windows 8.1 sizes). A column of the start screen is 4
  * units wide and 6 units high.
  */
+/**
+ * How the Metro tiles show the wallpaper. SOLID: coloured tiles over the wallpaper. SEE_THROUGH: the
+ * screen is black, and each tile shows its part of the wallpaper with a white logo (Windows Phone 8.1).
+ */
+enum class MetroTileStyle { SOLID, SEE_THROUGH }
+
 enum class TileSize(val w: Int, val h: Int) {
     SMALL(1, 1),
     MEDIUM(2, 2),
@@ -83,6 +89,7 @@ data class LauncherSettings(
     val homeStyle: HomeStyle = HomeStyle.GLASS,
     /** Metro live tiles (clock, weather, music, photos) flip now and then to show more. */
     val metroTileFlip: Boolean = true,
+    val metroTileStyle: MetroTileStyle = MetroTileStyle.SOLID,
     /** The size the user chose for each Metro app tile, by package. Apps not here use the default size. */
     val metroTileSizes: Map<String, TileSize> = emptyMap(),
     val wallpaperId: Int = 0,
@@ -159,6 +166,8 @@ class SettingsStore(context: Context) {
         LauncherSettings(
             homeStyle = runCatching { HomeStyle.valueOf(p[HOME_STYLE] ?: "GLASS") }.getOrDefault(HomeStyle.GLASS),
             metroTileFlip = p[METRO_TILE_FLIP] ?: true,
+            metroTileStyle = runCatching { MetroTileStyle.valueOf(p[METRO_TILE_STYLE] ?: "") }
+                .getOrDefault(MetroTileStyle.SOLID),
             metroTileSizes = parseTileSizes(p[METRO_TILE_SIZES]),
             wallpaperId = p[WALLPAPER_ID] ?: 0,
             glassBlur = p[GLASS_BLUR] ?: false,
@@ -282,6 +291,7 @@ class SettingsStore(context: Context) {
     suspend fun setNavSounds(value: Boolean) = dataStore.edit { it[NAV_SOUNDS] = value }
     suspend fun setHomeStyle(style: HomeStyle) = dataStore.edit { it[HOME_STYLE] = style.name }
     suspend fun setMetroTileFlip(value: Boolean) = dataStore.edit { it[METRO_TILE_FLIP] = value }
+    suspend fun setMetroTileStyle(value: MetroTileStyle) = dataStore.edit { it[METRO_TILE_STYLE] = value.name }
 
     /** Saves the size of one Metro app tile. */
     suspend fun setMetroTileSize(packageName: String, size: TileSize) = dataStore.edit { p ->
@@ -330,6 +340,7 @@ class SettingsStore(context: Context) {
         val NAV_SOUNDS = booleanPreferencesKey("nav_sounds")
         val HOME_STYLE = stringPreferencesKey("home_style")
         val METRO_TILE_FLIP = booleanPreferencesKey("metro_tile_flip")
+        val METRO_TILE_STYLE = stringPreferencesKey("metro_tile_style")
         val METRO_TILE_SIZES = stringSetPreferencesKey("metro_tile_sizes")
     }
 }

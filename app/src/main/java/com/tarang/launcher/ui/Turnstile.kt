@@ -14,7 +14,7 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -238,7 +238,8 @@ class Turnstile(private val timeScale: Float = 1f) {
 fun Modifier.turnstileTile(turnstile: Turnstile, slot: TurnstileSlot): Modifier {
     val pose = FloatArray(2)
     return this
-        .onPlaced { c ->
+        // Globally positioned, not placed: a scroll moves the tile without placing it again.
+        .onGloballyPositioned { c ->
             val p = c.positionInRoot()
             slot.x = p.x
             slot.y = p.y
